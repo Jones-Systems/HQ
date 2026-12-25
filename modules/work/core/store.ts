@@ -2,6 +2,7 @@ import { formatClock, resolveZone } from './upstream/manual-planner/dates.js';
 import { projectMove } from './upstream/manual-planner/ordering.js';
 import { attachDurability, registeredPersistence, type DurableUnconfirmed, type WorkPersistence } from './durability';
 import { restoreAnchor } from './planning';
+import { createTypedTexts, shownText, TEXT_FIELDS, textValue, type TextField, type TypedText } from './typed';
 import {
   newRequestId, plannerErrorOf, recoveryErrorOf, REPLAY_FEATURE,
   type Anchor, type IndeterminateReason, type PlannerError, type PlannerLimit, type PlannerPort, type PlannerRecovery,
@@ -20,6 +21,9 @@ import { normalizeFields, stripDerived } from './validation';
 // write and projected on the board; when the Planner answers again each queued write is compared with what the Planner
 // now holds before it is sent, so an edit never silently overwrites a change made elsewhere. A persistence registered
 // for the port keeps queued and unconfirmed writes on this device across a restart (durability.ts).
+//
+// Text typed on a card is the exception: it never enters the queue. Its one copy waits in `typed` (typed.ts) until the
+// Planner has confirmed it or the person discards it.
 
 export const UNDO_LIMIT = 40;
 /** The most queued writes a store keeps, in any state; a write past it fails as it would without the queue. */
@@ -216,6 +220,7 @@ export function saveLabel(save: SaveState, settings: Pick<Settings, 'default_tz'
   }
 }
 
+const WAITING_CONFLICT = 'changed in the Planner while this change was waiting, so it was not sent. Keep yours or discard it.';
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
 const newQueueId = () => globalThis.crypto.randomUUID();
 
@@ -236,6 +241,20 @@ function limitsOf(features: readonly string[]): PlannerLimit[] {
 
 /** The queue key of a write: its item, or `settings`. Creates are never queued. */
 const queueTarget = (write: WriteOp): string | null => (write.op === 'create' ? null : write.op === 'updateSettings' ? 'settings' : write.id);
+
+/** What the writes to this text field that have no known result yet carry, oldest first. */
+function textOnItsWay(state: WorkState, itemId: string, field: TextField): string[] {
+  return [...state.unconfirmed, ...state.queued, ...state.pending].flatMap(({ write }) =>
+    write.op === 'patch' && write.id === itemId && field in write.patch ? [shownText(write.patch[field])] : []);
+}
+
+/** The Planner holds neither this typed text nor what it was typed over, and nothing on its way explains it: the person chooses. */
+export function changedElsewhere(state: WorkState, { itemId, field, text, base }: TypedText): boolean {
+  const item = state.confirmed?.items.find(({ id }) => id === itemId);
+  if (!item || textOnItsWay(state, itemId, field).length) return false;
+  const now = shownText(item[field]);
+  return now !== base && now !== text;
+}
 
 /** What a queued write touches, named as a conflict names it. */
 function touchedBy(write: WriteOp, base: Item | Settings): string[] {
@@ -260,6 +279,7 @@ type Decision =
 /** Where one flush step left a queued write. */
 type FlushStep = 'sent' | 'dropped' | 'blocked' | 'unknown' | 'skipped' | 'stop';
 
+type Values = Partial<Record<PatchField, unknown>>;
 type QueueOutcome = WriteOutcome | WriteOutcome<SettingsResult>;
 
 export type WorkStore = ReturnType<typeof createWorkStore>;
@@ -298,12 +318,15 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   /** Entries whose outcome a caller of `resolveQueued` is waiting for. */
   const outcomes = new Map<string, QueueOutcome | null>();
   const pendingDurable = new Map<string, DurableUnconfirmed>();
-  /** Requests whose lost result a Check or Apply later answered: the Planner did save them. */
-  const foundSaved = new Set<string>();
+  /** Text typed on cards, and what of it was last stored. */
+  const typed = createTypedTexts(() => persist());
+  let persistedTyped = typed.list();
+  /** Above zero while several changes are made as one; nothing is shown or stored in between. */
+  let batching = 0;
   let persistedPending = state.pending;
   let persistedQueued: QueuedWrite[] = state.queued;
   let persistedUnconfirmed: UnconfirmedWrite[] = state.unconfirmed;
-  let persistedText = JSON.stringify({ queued: [], unconfirmed: [] });
+  let persistedText = JSON.stringify({ queued: [], unconfirmed: [], typed: [] });
 
   /**
    * Rises each time the store learns item records from the Planner; `heardAt` keeps when each item was last learned.
@@ -368,23 +391,38 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       ...next.unconfirmed.map((u) => ({ write: u.write })),
       ...next.queued.filter((q) => q.state === 'queued' || q.state === 'sending').map((q) => ({ write: q.write, at: q.queuedAt })),
       ...next.pending.map((p) => ({ write: p.write })),
+      ...asked().map(({ itemId, field, asked: text }) => ({ write: { op: 'patch', id: itemId, revision: 0, patch: { [field]: textValue(field, text!) } } as WriteOp })),
     ];
     const unconfirmedCount = next.unconfirmed.length;
-    const queuedCount = next.queued.length;
+    // Text whose card is busy saving goes next; other text that was asked for waits as the queue does.
+    const queuedCount = next.queued.length + asked().filter(({ itemId }) => !next.pending.some((p) => targetOf(p.write) === itemId)).length;
     const save: SaveState = connection.status === 'offline' ? (queuedCount ? { kind: 'offline', queued: queuedCount } : { kind: 'offline' })
       : unconfirmedCount ? { kind: 'unconfirmed', count: unconfirmedCount }
         : queuedCount ? { kind: 'queued', count: queuedCount }
           : next.pending.length ? { kind: 'saving', count: next.pending.length }
             : savedAt ? { kind: 'saved', at: savedAt } : { kind: 'idle' };
     state = { ...next, connection, items: project(next.confirmed, writes), save };
+    publish();
+  }
+
+  function publish() {
+    if (batching) return;
     persist();
     for (const listener of listeners) listener();
   }
 
+  /** Makes several changes as one: no state in between is shown or stored. */
+  function together(changes: () => void) {
+    batching += 1;
+    try { changes(); } finally { batching -= 1; }
+    publish();
+  }
+
   /** Pending sends are stored as unknown outcomes: a restart never repeats them automatically. */
   function persist() {
-    if (!slot || (state.pending === persistedPending && state.queued === persistedQueued && state.unconfirmed === persistedUnconfirmed)) return;
+    if (!slot || batching || (state.pending === persistedPending && state.queued === persistedQueued && state.unconfirmed === persistedUnconfirmed && typed.list() === persistedTyped)) return;
     persistedPending = state.pending;
+    persistedTyped = typed.list();
     for (const id of pendingDurable.keys()) if (!state.pending.some((p) => p.requestId === id)) pendingDurable.delete(id);
     persistedQueued = state.queued;
     persistedUnconfirmed = state.unconfirmed;
@@ -393,10 +431,11 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       ...pendingDurable.values(),
       ...state.unconfirmed.map((u) => ({ ...u, intent: intents.get(u.requestId) ?? null })),
     ];
-    const text = JSON.stringify({ queued: state.queued, unconfirmed });
+    const entries = { queued: state.queued, unconfirmed, typed: typed.list() };
+    const text = JSON.stringify(entries);
     if (text === persistedText) return;
     persistedText = text;
-    slot.update({ queued: state.queued, unconfirmed });
+    slot.update(entries);
   }
 
   if (slot) slot.onStatus(() => set({ durable: slot.status() }));
@@ -444,25 +483,34 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     // raised, so a refresh stays due until one succeeds.
     const incomplete = replayed || stale || result.stateVersion !== known + 1;
     if (incomplete) set({ refreshDue: true });
-    // A replay carries the originally recorded items, which may be stale. Responses may arrive out of order, so an
-    // older response still contributes each item at a newer revision than the one held, and the state version only
-    // moves forward. A move renumbers neighbours without a new revision, so a newer response also keeps equal ones.
-    if (!replayed) {
-      const newer = result.stateVersion > known;
-      let items = confirmed.items;
-      const updates = 'settings' in result ? [] : [...(result.item ? [result.item] : []), ...result.changed];
-      for (const update of updates) {
-        const held = items.find((item) => item.id === update.id);
-        if (!held) items = [...items, update];
-        else if (update.revision > held.revision || (newer && update.revision === held.revision)) items = items.map((item) => item.id === update.id ? update : item);
-        else continue;
-        learned([update]);
-      }
-      if (newer || items !== confirmed.items) {
-        set({ confirmed: { ...confirmed, items, stateVersion: Math.max(known, result.stateVersion), settings: newer && 'settings' in result ? result.settings : confirmed.settings } });
-      }
+    // Responses may arrive out of order, so an older response still contributes each item at a newer revision than the
+    // one held, and the state version only moves forward. A move renumbers neighbours without a new revision, so a newer
+    // response also keeps equal ones. A replay carries the originally recorded items, which may be stale: only one at a
+    // newer revision than the one held is taken, and the rest waits for the refresh.
+    const newer = !replayed && result.stateVersion > known;
+    let items = confirmed.items;
+    const updates = 'settings' in result ? [] : [...(result.item ? [result.item] : []), ...result.changed];
+    for (const update of updates) {
+      const held = items.find((item) => item.id === update.id);
+      if (!held && !replayed) items = [...items, update];
+      else if (held && (update.revision > held.revision || (newer && update.revision === held.revision))) items = items.map((item) => item.id === update.id ? update : item);
+      else continue;
+      learned([update]);
+    }
+    if (newer || items !== confirmed.items) {
+      set({ confirmed: { ...confirmed, items, stateVersion: replayed ? known : Math.max(known, result.stateVersion), settings: newer && 'settings' in result ? result.settings : confirmed.settings } });
     }
     if (incomplete) void refresh();
+  }
+
+  /** The Planner holds `write`. Its answer, `settled` and the typed text this confirms show as one change. */
+  function accept(write: WriteOp, result: WriteResult | SettingsResult, settled: Partial<WorkState>) {
+    together(() => {
+      set(settled);
+      absorb(result);
+      if (write.op !== 'patch') return;
+      for (const field of TEXT_FIELDS) if (field in write.patch) typed.settle(write.id, field, { confirmed: shownText(write.patch[field]) });
+    });
   }
 
   async function refresh(): Promise<boolean> {
@@ -549,9 +597,9 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
 
   /**
    * Sends one write through the ordinary first-send path. With `keep` (what the user saw), a send that fails
-   * `unavailable` (known not delivered) is queued instead of failing.
+   * `unavailable` (known not delivered) is queued instead of failing; typed text waits where it is kept.
    */
-  async function dispatchWrite<R extends WriteResult | SettingsResult = WriteResult>(write: WriteOp, onSaved?: (result: WriteResult) => UndoAction | null, label?: string, keep?: Item | Settings): Promise<WriteOutcome<R>> {
+  async function dispatchWrite<R extends WriteResult | SettingsResult = WriteResult>(write: WriteOp, onSaved?: (result: WriteResult) => UndoAction | null, label?: string, keep?: Item | Settings | 'typed'): Promise<WriteOutcome<R>> {
     if (slot) await ensureRestored();
     const requestId = nextRequestId();
     const baseVersion = state.confirmed?.stateVersion ?? 0;
@@ -564,8 +612,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       const result = await send(write, requestId) as R;
       savedAt = stamp();
       answered(savedAt);
-      set({ pending: state.pending.filter((p) => p.requestId !== requestId), conflicts: state.conflicts.filter((c) => c.itemId !== targetOf(write)) });
-      absorb(result);
+      accept(write, result, { pending: state.pending.filter((p) => p.requestId !== requestId), conflicts: state.conflicts.filter((c) => c.itemId !== targetOf(write)) });
       if (!('replayed' in result)) return { status: 'saved', result };
       const action = onSaved?.(result) ?? null;
       if (!action) return { status: 'saved', result };
@@ -576,7 +623,9 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       const error = plannerErrorOf(reason, requestId);
       if (keep && error.kind === 'unavailable') {
         goOffline(error.reason);
-        return enqueue<R>(write, keep, requestId);
+        if (keep !== 'typed') return enqueue<R>(write, keep, requestId);
+        set({ pending: state.pending.filter((p) => p.requestId !== requestId) });
+        return waits('typed text');
       }
       return settleFailure(write, requestId, error, baseVersion, attemptedAt, sentAt);
     }
@@ -612,73 +661,49 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   /** Keeps `write` on this device. `sentRequestId` is the failed first send, which is no longer pending. */
   function enqueue<R extends WriteResult | SettingsResult = WriteResult>(write: WriteOp, base: Item | Settings, sentRequestId: string | null): Exclude<WriteOutcome<R>, { status: 'saved' }> {
     const pending = sentRequestId ? state.pending.filter((p) => p.requestId !== sentRequestId) : state.pending;
-    const reason = reasonNow();
     if (state.queued.length >= QUEUE_LIMIT) {
       set({ pending });
       notify('danger', `${QUEUE_LIMIT} changes are already kept on this device, so this change was not kept.`);
-      return { status: 'failed', error: { kind: 'unavailable', reason } };
+      return { status: 'failed', error: { kind: 'unavailable', reason: reasonNow() } };
     }
     const entry: QueuedWrite = { queueId: newQueueId(), requestId: sentRequestId ?? nextRequestId(), write: clone(write), base, queuedAt: stamp(), state: 'queued' };
     set({ pending, queued: [...state.queued, entry] });
+    return waits(entry.queueId);
+  }
+
+  /** What a write that waits on this device reports, said once for each offline period. */
+  function waits(queueId: string): { status: 'failed'; error: PlannerError; queued: { queueId: string } } {
     if (connection.status === 'offline' && keptNoticeSince !== connection.since) {
       keptNoticeSince = connection.since;
       notify('info', 'The Planner is unavailable. Changes are kept on this device and sent when it is back.');
     }
-    return { status: 'failed', error: { kind: 'unavailable', reason }, queued: { queueId: entry.queueId } };
+    return { status: 'failed', error: { kind: 'unavailable', reason: reasonNow() }, queued: { queueId } };
   }
 
   const features = () => state.confirmed?.features ?? [];
   const localInvalid = (errors: { field: string; message: string }[]): WriteOutcome => ({ status: 'failed', error: { kind: 'invalid', errors } });
 
   /**
-   * `base`: the values this edit started from. They are compared again right before it is sent or queued, after every
-   * earlier write to the item has answered; if the item no longer holds one of them, nothing is sent.
+   * One edit, in its item's turn. `base`: the values it started from, compared right before it is sent or queued; if the
+   * item no longer holds one of them, nothing is sent. Refused only because something else changed, it goes once more.
    */
-  function patchItem(id: string, patch: ItemPatch, expectedRevision?: number, base?: Partial<Record<PatchField, unknown>>): Promise<WriteOutcome> {
+  async function fromBase(id: string, base: Values | undefined, edit: () => Promise<WriteOutcome>): Promise<WriteOutcome> {
+    const conflicts = (outcome: WriteOutcome) => outcome.status === 'failed' && outcome.error.kind === 'revision_conflict';
+    let outcome = await edit();
+    if (!base) return outcome;
+    if (conflicts(outcome)) outcome = await edit();
+    // The card shows the choice.
+    if (conflicts(outcome)) set({ conflicts: state.conflicts.filter((c) => c.itemId !== id) });
+    return outcome;
+  }
+
+  /** See `fromBase` for `base`. */
+  function patchItem(id: string, patch: ItemPatch, expectedRevision?: number, base?: Values): Promise<WriteOutcome> {
     // Reserve the gesture before its optimistic date can be seen, even when serial() has to wait.
     const schedule: UndoEntry | undefined = patch?.dates !== undefined
       ? { id: localId('undo'), label: 'Edited Dates', at: stamp(), action: { type: 'scheduling', itemId: id } }
       : undefined;
-    const save = serial<WriteOutcome>(id, async () => {
-      // A non-object patch falls through to the field validation, which refuses it; `in` would throw on it.
-      if (typeof patch === 'object' && patch !== null && 'status' in patch) return localInvalid([{ field: 'status', message: 'Status changes use move.' }]);
-      const normalized = normalizeFields(patch, { creating: false, features: features() });
-      if (!normalized.ok) return localInvalid(normalized.errors);
-      const item = confirmedItem(id);
-      if (!item) return { status: 'failed', error: { kind: 'not_found' } };
-      // A scheduling gesture carries a complete dates list. Never rebase it on a
-      // newer revision (or a write still awaiting resolution) while waiting in serial().
-      if (expectedRevision !== undefined) {
-        if (item.revision !== expectedRevision) return { status: 'failed', error: { kind: 'revision_conflict', current: item } };
-        if (hasQueued(id) || hasUnconfirmed(id)) {
-          return localInvalid([{ field: 'dates', message: 'Resolve the previous change before editing this item.' }]);
-        }
-      }
-      const body = normalized.value as ItemPatch;
-      const fields = Object.keys(body) as PatchField[];
-      const before = Object.fromEntries(fields.map((f) => [f, writable(f, item[f])]));
-      const write: WriteOp = { op: 'patch', id, revision: item.revision, patch: body };
-      const seen = () => projectedItem(id) ?? item;
-      if (base) {
-        const current = seen();
-        const holds = (field: PatchField, value: unknown) => sameValue(writable(field, current[field]), writable(field, value));
-        if (fields.some((f) => !holds(f, base[f]) && !holds(f, body[f]))) return { status: 'failed', error: { kind: 'revision_conflict', current } };
-        if (!queueEnabled && awaitsCheck(write)) return localInvalid([{ field: fields[0]!, message: 'Resolve the previous change before editing this item.' }]);
-      }
-      const label = `Edited ${fields.map((f) => FIELD_LABEL[f]).join(', ')}`;
-      const inverse = (result: WriteResult): UndoAction | null => {
-        if (!result.changed.length || result.item?.id !== id) return null;
-        return { type: 'patch', itemId: id, before, after: Object.fromEntries(fields.map((f) => [f, writable(f, result.item![f])])) };
-      };
-      if (!schedule) return submit(id, write, seen, inverse, label);
-      const outcome = await submit(id, write, seen);
-      if (outcome.status !== 'saved') return outcome;
-      const action = inverse(outcome.result);
-      if (!action || !undoHistory.includes(schedule)) return outcome;
-      setUndo(undoHistory.map((e) => e === schedule ? { ...schedule, label, action } : e));
-      // A shortcut already claimed this edit. Don't offer a second Undo in its success toast.
-      return undoing.has(schedule.id) ? outcome : { ...outcome, undoId: schedule.id };
-    });
+    const save = serial<WriteOutcome>(id, () => fromBase(id, base, () => patchOnce(id, patch, { expectedRevision, base, schedule })));
     if (!schedule) return save;
     pendingSchedules.set(schedule.id, save);
     setUndo([...undoHistory, schedule]);
@@ -686,6 +711,117 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       pendingSchedules.delete(schedule.id);
       if (!undoing.has(schedule.id) && undoHistory.includes(schedule)) forgetUndo(schedule.id);
     });
+  }
+
+  /** `text`: the patch is typed text, which waits where it is kept and not in the queue. */
+  async function patchOnce(id: string, patch: ItemPatch, { expectedRevision, base, schedule, text }: { expectedRevision?: number; base?: Values; schedule?: UndoEntry; text?: true }): Promise<WriteOutcome> {
+    // A non-object patch falls through to the field validation, which refuses it; `in` would throw on it.
+    if (typeof patch === 'object' && patch !== null && 'status' in patch) return localInvalid([{ field: 'status', message: 'Status changes use move.' }]);
+    const normalized = normalizeFields(patch, { creating: false, features: features() });
+    if (!normalized.ok) return localInvalid(normalized.errors);
+    const item = confirmedItem(id);
+    if (!item) return { status: 'failed', error: { kind: 'not_found' } };
+    // A scheduling gesture carries a complete dates list. Never rebase it on a
+    // newer revision (or a write still awaiting resolution) while waiting in serial().
+    if (expectedRevision !== undefined) {
+      if (item.revision !== expectedRevision) return { status: 'failed', error: { kind: 'revision_conflict', current: item } };
+      if (hasQueued(id) || hasUnconfirmed(id)) {
+        return localInvalid([{ field: 'dates', message: 'Resolve the previous change before editing this item.' }]);
+      }
+    }
+    const body = normalized.value as ItemPatch;
+    const fields = Object.keys(body) as PatchField[];
+    const before = Object.fromEntries(fields.map((f) => [f, writable(f, item[f])]));
+    const write: WriteOp = { op: 'patch', id, revision: item.revision, patch: body };
+    const seen = () => (text ? item : projectedItem(id) ?? item);
+    if (base) {
+      const current = seen();
+      const holds = (field: PatchField, value: unknown) => sameValue(writable(field, current[field]), writable(field, value));
+      if (fields.some((f) => !holds(f, base[f]) && !holds(f, body[f]))) return { status: 'failed', error: { kind: 'revision_conflict', current } };
+      if (!queueEnabled && awaitsCheck(write)) return localInvalid([{ field: fields[0]!, message: 'Resolve the previous change before editing this item.' }]);
+    }
+    const label = `Edited ${fields.map((f) => FIELD_LABEL[f]).join(', ')}`;
+    const inverse = (result: WriteResult): UndoAction | null => {
+      if (!result.changed.length || result.item?.id !== id) return null;
+      return { type: 'patch', itemId: id, before, after: Object.fromEntries(fields.map((f) => [f, writable(f, result.item![f])])) };
+    };
+    if (text) return dispatchWrite(write, inverse, label, queueEnabled ? 'typed' : undefined);
+    if (!schedule) return submit(id, write, seen, inverse, label);
+    const outcome = await submit(id, write, seen);
+    if (outcome.status !== 'saved') return outcome;
+    const action = inverse(outcome.result);
+    if (!action || !undoHistory.includes(schedule)) return outcome;
+    setUndo(undoHistory.map((e) => e === schedule ? { ...schedule, label, action } : e));
+    // A shortcut already claimed this edit. Don't offer a second Undo in its success toast.
+    return undoing.has(schedule.id) ? outcome : { ...outcome, undoId: schedule.id };
+  }
+
+  // ---------------------------------------------------------- typed text
+
+  /** The text people last left a field with that is not sent yet. */
+  function asked(): TypedText[] {
+    return typed.list().filter((entry) => entry.asked !== undefined);
+  }
+
+  /** Keeps what is being typed into a field, over what the card showed when that began. Nothing is sent. */
+  function typeText(id: string, field: TextField, text: string): void {
+    typed.put({ itemId: id, field, base: shownText(projectedItem(id)?.[field]), ...typed.get(id, field), text });
+  }
+
+  /** Asks for a field's text to be saved as it is now. It is sent at once, or when an earlier answer or the Planner is back. */
+  function saveText(id: string, field: TextField): Promise<WriteOutcome | null> {
+    const entry = typed.get(id, field);
+    if (!entry) return Promise.resolve(null);
+    // Kept as the Planner will hold it (a title loses outer spaces), so that its answer can be matched exactly.
+    const checked = normalizeFields({ [field]: textValue(field, entry.text) }, { creating: false });
+    if (!checked.ok) return Promise.resolve(localInvalid(checked.errors));
+    const text = shownText((checked.value as ItemPatch)[field]);
+    typed.put({ ...entry, text, asked: text });
+    return serial(id, () => sendText(id, field));
+  }
+
+  /** Sends the text a field was last left with, in its item's turn. While an earlier text has no known result, it waits. */
+  async function sendText(id: string, field: TextField): Promise<WriteOutcome | null> {
+    const entry = typed.get(id, field);
+    if (entry?.asked === undefined) return null;
+    const text = entry.asked;
+    const before = textOnItsWay(state, id, field);
+    let outcome: WriteOutcome | null;
+    if (before.at(-1) === text) outcome = null;
+    else if (queueEnabled && (before.length || isOffline())) outcome = waits('typed text');
+    else if (before.length) outcome = localInvalid([{ field, message: 'Resolve the previous change before editing this item.' }]);
+    else {
+      const base = { [field]: textValue(field, entry.base) };
+      outcome = await fromBase(id, base, () => patchOnce(id, { [field]: textValue(field, text) }, { base, text: true }));
+    }
+    const now = typed.get(id, field);
+    if (now?.asked === text && !(outcome?.status === 'failed' && outcome.queued)) {
+      const { asked: _sent, ...rest } = now;
+      typed.put(rest);
+    }
+    set({});
+    return outcome;
+  }
+
+  /** Keep mine: saves the text as it is now over what the Planner holds now. */
+  function keepText(id: string, field: TextField): Promise<WriteOutcome | null> {
+    const [entry, item] = [typed.get(id, field), confirmedItem(id)];
+    if (entry && item) typed.put({ ...entry, base: shownText(item[field]) });
+    return saveText(id, field);
+  }
+
+  function discardText(id: string, field: TextField): void {
+    typed.settle(id, field, 'discarded');
+    set({});
+  }
+
+  /** Discards what was typed since the field was last left. Text already on its way is not taken back. */
+  function revertText(id: string, field: TextField): void {
+    const entry = typed.get(id, field);
+    if (!entry) return;
+    const left = entry.asked ?? textOnItsWay(state, id, field).at(-1);
+    if (left === undefined) discardText(id, field);
+    else typed.put({ ...entry, text: left });
   }
 
   function moveItem(id: string, status: Status, anchor: Anchor): Promise<WriteOutcome> {
@@ -797,9 +933,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
   function confirm(entry: UnconfirmedWrite, result: WriteResult | SettingsResult, message: string): RecoveryOutcome {
     savedAt = stamp();
     answered(savedAt);
-    foundSaved.add(entry.requestId);
-    set({ unconfirmed: state.unconfirmed.filter((u) => u.requestId !== entry.requestId) });
-    absorb(result);
+    accept(entry.write, result, { unconfirmed: state.unconfirmed.filter((u) => u.requestId !== entry.requestId) });
     void resume();
     notify('info', message);
     return 'confirmed';
@@ -955,7 +1089,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       ...q, state: 'conflict',
       conflict: { fields: decision.fields, current: decision.current, ...(decision.settings ? { settings: decision.settings } : {}) },
     }));
-    notify('warning', `${titleOf(entry)} changed in the Planner while this change was waiting, so it was not sent. Keep yours or discard it.`);
+    notify('warning', `${titleOf(entry)} ${WAITING_CONFLICT}`);
   }
 
   function markRejected(entry: QueuedWrite, error: PlannerError) {
@@ -1040,8 +1174,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       savedAt = stamp();
       answered(savedAt);
       try {
-        absorb(result);
-        set({ conflicts: state.conflicts.filter((c) => c.itemId !== targetOf(write)) });
+        accept(write, result, { conflicts: state.conflicts.filter((c) => c.itemId !== targetOf(write)) });
       } finally {
         // The write is confirmed whatever happens to the local view: it is never left `sending`.
         removeEntry(queueId);
@@ -1081,6 +1214,15 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       if (step === 'sent') sent += 1;
       else if (step === 'stop') break;
     }
+    for (const { itemId, field } of asked()) {
+      if (isOffline() || state.held) break;
+      const outcome = await serial(itemId, () => sendText(itemId, field));
+      const title = `“${confirmedItem(itemId)?.title ?? 'An item'}”`;
+      if (outcome?.status === 'saved') sent += 1;
+      else if (outcome?.status !== 'failed' || outcome.queued) continue;
+      else if (outcome.error.kind === 'revision_conflict') notify('warning', `${title} ${WAITING_CONFLICT}`);
+      else notify('warning', `The Planner did not take what you typed as the ${field} of ${title}. It is kept on the card.`);
+    }
     if (sent) notify('info', `Sent ${plural(sent, 'queued change')}.`);
   }
 
@@ -1091,7 +1233,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
     return flushing;
   }
 
-  const hasWaiting = () => state.queued.some((q) => q.state === 'queued');
+  const hasWaiting = () => state.queued.some((q) => q.state === 'queued') || asked().length > 0;
 
   /** An unknown result was settled: reads the Planner again, then sends what waited for it. */
   async function resume(): Promise<void> {
@@ -1140,8 +1282,8 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
           unconfirmed.push({ requestId: entry.requestId, write: entry.write, attemptedAt: entry.queuedAt, baseVersion: 0, state: 'unconfirmed', possiblySavedIds: [] });
         } else queued.push(entry);
       }
-      const restored = queued.length + unconfirmed.length;
-      flushDue = queued.some((q) => q.state === 'queued');
+      for (const entry of stored.typed) if (!typed.get(entry.itemId, entry.field)) typed.put(entry);
+      flushDue = queued.some((q) => q.state === 'queued') || asked().length > 0;
       // Rejected reused IDs already survive in the v1 document; they remain a
       // store-wide hold until explicitly discarded, including after restart.
       const rejected = queued.find((q) => q.state === 'rejected' && q.error?.kind === 'request_id_reused');
@@ -1149,6 +1291,7 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
         queued: [...queued, ...state.queued], unconfirmed: [...unconfirmed, ...state.unconfirmed], durable: slot!.status(),
         held: state.held ?? (rejected ? { requestId: rejected.requestId, reason: 'The Planner reports this request ID was already used for a different change.' } : null),
       });
+      const restored = queued.length + unconfirmed.length + stored.typed.filter(({ itemId, field }) => !textOnItsWay(state, itemId, field).length).length;
       if (restored) notify('info', `Restored ${plural(restored, 'change')} kept on this device.`);
       if (stored.dropped) notify('warning', `Ignored ${plural(stored.dropped, 'unreadable change')} kept on this device.`);
     })();
@@ -1234,6 +1377,13 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       ), 'Created');
     },
     patch: patchItem,
+    /** Text typed on cards that the Planner has not confirmed (`typed.ts` has the rule), and the only ways to change it. */
+    typed: { list: typed.list, get: typed.get, subscribe: typed.subscribe },
+    typeText,
+    saveText,
+    keepText,
+    discardText,
+    revertText,
     /** Every status change, including status pills and selects (RW-7). */
     move: moveItem,
     setArchived: archiveItem,
@@ -1283,8 +1433,6 @@ export function createWorkStore(port: PlannerPort, options: WorkStoreOptions = {
       if (hasWaiting()) void resume();
       notify('warning', 'Stopped tracking an unconfirmed change. It may or may not have been saved.');
     },
-    /** True once a Check or Apply showed that the Planner saved this request after all. */
-    wasSaved: (requestId: string): boolean => foundSaved.has(requestId),
     dismissConflict(itemId: string): void {
       set({ conflicts: state.conflicts.filter((c) => c.itemId !== itemId) });
     },

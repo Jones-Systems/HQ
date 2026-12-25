@@ -147,7 +147,7 @@ describe('notes whose save reply was lost', () => {
     await h.check();
     expect(h.sent()).toEqual(['mine']);
     expect(h.notes().value).toBe('mine');
-    expect(h.env.detail.buffer(CARD, 'notes')).toBeUndefined();
+    expect(h.store.typed.list()).toEqual([]);
   });
 
   it('text typed since is kept, and sent once Check has answered', async () => {
@@ -220,7 +220,7 @@ describe('notes whose save never arrived', () => {
     const h = await lost('drop');
     h.type('mine and more');
     await h.leave();
-    expect(h.store.getState().queued).toMatchObject([{ state: 'queued', write: { patch: { notes: 'mine and more' } } }]);
+    expect(h.store.typed.list()).toMatchObject([{ text: 'mine and more', asked: 'mine and more' }]);
     await act(async () => { await h.store.poll(); await h.store.flushQueued(); });
     expect(h.sent()).toEqual(['mine']);
     await h.check();
@@ -230,16 +230,14 @@ describe('notes whose save never arrived', () => {
     expect(h.store.getState()).toMatchObject({ queued: [], unconfirmed: [] });
   });
 
-  it('never drops the text typed since when tracking of the earlier save stops', async () => {
+  it('saves the text typed since once tracking of the earlier save stops', async () => {
     const h = await lost('drop');
     h.type('mine and more');
     await h.leave();
     await act(async () => { h.store.dismissUnconfirmed(h.store.getState().unconfirmed[0]!.requestId); });
     await settle();
-    expect((within(h.panel).getByRole('textbox', { name: 'Your notes' }) as HTMLTextAreaElement).value).toBe('mine and more');
-    await act(async () => { fireEvent.click(within(h.panel).getByRole('button', { name: 'Keep mine' })); });
-    await settle();
     expect(h.stored().notes).toBe('mine and more');
+    expect(within(h.panel).queryByRole('alert')).toBeNull();
   });
 });
 
@@ -275,13 +273,16 @@ describe('Keep mine on the card', () => {
   });
 });
 
-describe('a queued change the Planner cannot take', () => {
+describe('a change made offline that the Planner cannot take', () => {
+  const pick = async (h: Awaited<ReturnType<typeof setup>>, name: string) => {
+    await h.press('Why: Need');
+    await act(async () => { fireEvent.click(within(document.querySelector<HTMLElement>('[role="menu"]')!).getByRole('menuitemradio', { name })); });
+  };
   async function conflicted() {
     const h = await setup({ offlineQueue: true });
     await h.goOffline();
-    h.type('mine');
-    await h.leave();
-    await h.fromPhone({ notes: 'phone' });
+    await pick(h, 'Want');
+    await h.fromPhone({ motivation: 'exploring' });
     h.faults.readsUnavailable(false);
     await h.poll();
     expect(h.store.getState().queued).toMatchObject([{ state: 'conflict' }]);
@@ -292,31 +293,30 @@ describe('a queued change the Planner cannot take', () => {
     const h = await conflicted();
     const notice = within(h.panel).getByRole('alert');
     expect(notice.textContent).toContain('Changed in the Planner while offline');
-    expect((within(notice).getByRole('textbox', { name: 'Your notes' }) as HTMLTextAreaElement).value).toBe('mine');
+    expect((within(notice).getByRole('textbox', { name: 'Your why' }) as HTMLTextAreaElement).value).toBe('want');
     await h.press('Keep mine');
     await settle();
-    expect(h.stored().notes).toBe('mine');
+    expect(h.stored().motivation).toBe('want');
     expect(h.store.getState().queued).toEqual([]);
     expect(within(h.panel).queryByText('Changed in the Planner while offline')).toBeNull();
   });
 
-  it('Discard keeps the Planner’s text and lets a later edit through', async () => {
+  it('does not hold back text typed on the same card', async () => {
     const h = await conflicted();
     h.type('later');
     await h.leave();
-    expect(h.stored().notes).toBe('phone');
+    expect(h.stored()).toMatchObject({ motivation: 'exploring', notes: 'later' });
     await h.press('Discard');
     await settle();
-    expect(h.stored().notes).toBe('later');
+    expect(h.stored().motivation).toBe('exploring');
     expect(h.store.getState().queued).toEqual([]);
   });
 
   it('a refused change shows the Planner’s reason with Discard', async () => {
     const h = await setup({ offlineQueue: true });
     await h.goOffline();
-    h.type('mine');
-    await h.leave();
-    vi.spyOn(h.device, 'patch').mockRejectedValueOnce(new PlannerPortError({ kind: 'invalid', errors: [{ field: 'notes', message: 'Synthetic refusal.' }] }));
+    await pick(h, 'Want');
+    vi.spyOn(h.device, 'patch').mockRejectedValueOnce(new PlannerPortError({ kind: 'invalid', errors: [{ field: 'motivation', message: 'Synthetic refusal.' }] }));
     h.faults.readsUnavailable(false);
     await h.poll();
     expect(h.store.getState().queued).toMatchObject([{ state: 'rejected' }]);
@@ -324,6 +324,81 @@ describe('a queued change the Planner cannot take', () => {
     await h.press('Discard');
     expect(h.store.getState().queued).toEqual([]);
   });
+
+  it.each([['open', 'Synthetic refusal.'], ['closed', 'The Planner did not take what you typed as the notes of “Repaint the shed”. It is kept on the card.']])('refused text stays on its %s card', async (card, words) => {
+    const h = await setup({ offlineQueue: true });
+    await h.goOffline();
+    h.type('mine');
+    await h.leave();
+    if (card === 'closed') await h.press('Close card');
+    vi.spyOn(h.device, 'patch').mockRejectedValueOnce(new PlannerPortError({ kind: 'invalid', errors: [{ field: 'notes', message: 'Synthetic refusal.' }] }));
+    h.faults.readsUnavailable(false);
+    await h.poll();
+    expect(screen.getAllByText(words).length).toBeGreaterThan(0);
+    expect(h.stored().notes).toBe('Primer first.');
+    expect(h.store.typed.list()).toMatchObject([{ text: 'mine' }]);
+  });
+});
+
+describe('typed text on a card that is not open', () => {
+  async function closedWith(change: (h: Awaited<ReturnType<typeof setup>>) => Promise<void>) {
+    const h = await setup({ offlineQueue: true });
+    await h.goOffline();
+    h.type('mine');
+    await h.press('Close card');
+    await change(h);
+    h.faults.readsUnavailable(false);
+    await h.poll();
+    return h;
+  }
+
+  it('is saved when the Planner is back', async () => {
+    const h = await closedWith(async () => {});
+    expect(h.stored().notes).toBe('mine');
+    expect(h.store.typed.list()).toEqual([]);
+  });
+
+  it('asks on the board when the notes changed elsewhere, and Keep mine saves it', async () => {
+    const h = await closedWith((env) => env.fromPhone({ notes: 'phone' }));
+    expect(h.stored().notes).toBe('phone');
+    expect((screen.getByRole('textbox', { name: 'Your notes' }) as HTMLTextAreaElement).value).toBe('mine');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Keep mine' })); });
+    expect(h.stored().notes).toBe('mine');
+    expect(screen.queryByRole('textbox', { name: 'Your notes' })).toBeNull();
+  });
+
+  it('can still be read and discarded when the Planner no longer has the card', async () => {
+    const h = await setup({ offlineQueue: true });
+    await h.goOffline();
+    h.type('mine');
+    await h.press('Close card');
+    const { snapshot } = h.device;
+    vi.spyOn(h.device, 'snapshot').mockImplementation(async () => {
+      const read = await snapshot();
+      return { ...read, stateVersion: read.stateVersion + 1, items: read.items.filter(({ id }) => id !== CARD) };
+    });
+    h.faults.readsUnavailable(false);
+    await h.poll();
+    expect(screen.getByText('That item is no longer in the Planner.')).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Your notes' }) as HTMLTextAreaElement).value).toBe('mine');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+    expect(h.store.typed.list()).toEqual([]);
+    expect(screen.queryByText('That item is no longer in the Planner.')).toBeNull();
+  });
+});
+
+it('a pick made after a conflict leaves nothing older for Keep mine to send', async () => {
+  const h = await setup();
+  const pick = async (from: string, to: string) => {
+    await h.press(`Why: ${from}`);
+    await act(async () => { fireEvent.click(within(document.querySelector<HTMLElement>('[role="menu"]')!).getByRole('menuitemradio', { name: to })); });
+  };
+  await h.fromPhone({ motivation: 'exploring' });
+  await pick('Need', 'Want');
+  expect(within(h.panel).getByRole('button', { name: 'Keep mine' })).toBeTruthy();
+  await pick('Exploring', 'Need');
+  expect(h.stored().motivation).toBe('need');
+  expect(within(h.panel).queryByRole('button', { name: 'Keep mine' })).toBeNull();
 });
 
 it('a queued change to a card the Planner no longer has can still be read and discarded', async () => {

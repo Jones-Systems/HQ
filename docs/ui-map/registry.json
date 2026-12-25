@@ -13745,7 +13745,7 @@
     "Try again reads once, in the bar with a snapshot or on the initial unavailable page. Checking… prevents a second press",
     "Check in the top bar looks up a result without repeating the change. The standalone notice calls this Check now. A possible match is flagged. Apply appears only after Check proves the request was not applied and the store allows it",
     "Queue held stops further checks and sends. Stop tracking dismisses the record without confirming the write",
-    "A queued change that the Planner changed meanwhile or refused is shown with its text: Keep mine sends it again, Discard drops it",
+    "A queued change that the Planner changed meanwhile or refused is shown with its value: Keep mine sends it again, Discard drops it. Typed text on a card that is not open shows the same way when the field changed elsewhere (Keep mine / Use theirs) or the card is gone (Discard)",
     "Example data discloses the sample Planner",
     "The example marker can reveal its note on hover or focus. Click pins the note"
    ],
@@ -15014,7 +15014,7 @@
     "side pane beside the page, or the shared Dialog sheet below 720 px",
     "fields Why, Priority, Kind, Horizon, dates, labels, checklist, notes, HQ links, references",
     "save indicator: Unsaved changes / Saving… / Saved / Save result unknown / Offline · kept on this device",
-    "while a save is outstanding, text typed since stays in its field or waits on this device until Check; queued changes that need a choice appear here with their text (Keep mine / Discard)",
+    "typed text stays in its field, and on this device where storage is available, until the Planner confirms it or it is discarded; text left while an earlier save is outstanding is sent after it; a queued pick or list that needs a choice appears here with its value (Keep mine / Discard)",
     "changed elsewhere and archived banners; item missing from the snapshot title; loading the Planner",
     "Design review links use a neutral snapshot. Work separates links for the active Design project from ordinary workspace links and read-only entries",
     "The card scroll area leaves room for overlapping confirmations. Scroll to Archive and the planning note while Inbox Undo remains available"

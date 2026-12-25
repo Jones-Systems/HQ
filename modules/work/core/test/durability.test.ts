@@ -646,3 +646,54 @@ describe('reused queued request hold across restart', () => {
     expect(h.stored('B').notes).toBe('b');
   });
 });
+
+describe('typed text', () => {
+  const typed = (title: string, text: string, over: Record<string, unknown> = {}) => (h: Harness) => ({ itemId: h.byTitle(title).id, field: 'notes', text, base: '', ...over });
+  /** The IDs a fresh fixture gives A, B and C, so a stored document can name them. */
+  const ids = async () => { const h = await setup(); return (entry: ReturnType<typeof typed>) => entry(h); };
+
+  it('is stored as it is typed, and only while there is some', async () => {
+    const p = memoryPersistence();
+    const h = await open(p);
+    await h.store.load();
+    const { id } = h.byTitle('A');
+    h.store.typeText(id, 'notes', 'half a tho');
+    await vi.waitFor(() => expect(p.last()).toMatchObject({ typed: [{ itemId: id, field: 'notes', text: 'half a tho', base: '' }] }));
+    expect(h.net.writes()).toEqual([]);
+    expect(await h.store.saveText(id, 'notes')).toMatchObject({ status: 'saved' });
+    await vi.waitFor(() => expect(p.last()).not.toHaveProperty('typed'));
+  });
+
+  it('that waited is sent after a restart without its card being opened', async () => {
+    const at = await ids();
+    const p = memoryPersistence(document({ typed: [at(typed('A', 'kept', { asked: 'kept' }))] } as never));
+    const h = await open(p);
+    await h.store.load();
+    expect(h.stored('A').notes).toBe('kept');
+    expect(h.store.typed.list()).toEqual([]);
+    expect(noticeTexts(h)).toEqual(expect.arrayContaining(['Restored 1 change kept on this device.', 'Sent 1 queued change.']));
+  });
+
+  it('from two projects for the same field is all kept: the second goes to the next store', async () => {
+    const at = await ids();
+    const stored = [at(typed('A', 'from one')), at(typed('A', 'from two')), at(typed('B', 'other'))];
+    const p = memoryPersistence(document({ typed: stored } as never));
+    const one = await open(p);
+    await one.store.load();
+    expect(one.store.typed.list().map(({ text }) => text)).toEqual(['from one', 'other']);
+    one.store.discardText(one.byTitle('B').id, 'notes');
+    await vi.waitFor(() => expect((p.last()!.typed as { text: string }[]).map(({ text }) => text).sort()).toEqual(['from one', 'from two']));
+    const two = await open(p);
+    await two.store.load();
+    expect(two.store.typed.list().map(({ text }) => text)).toEqual(['from two']);
+  });
+
+  it('that cannot be read is counted, and the rest is kept', async () => {
+    const at = await ids();
+    const p = memoryPersistence(document({ typed: [at(typed('A', 'kept')), { itemId: 'x', field: 'status', text: 'no', base: '' }, null] } as never));
+    const h = await open(p);
+    await h.store.load();
+    expect(h.store.typed.list()).toMatchObject([{ text: 'kept' }]);
+    expect(noticeTexts(h)).toContain('Ignored 2 unreadable changes kept on this device.');
+  });
+});

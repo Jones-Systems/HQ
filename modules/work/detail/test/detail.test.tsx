@@ -120,7 +120,7 @@ describe('card detail autosave (RV-3)', () => {
   });
 });
 
-it('lets go of text whose save reply was lost once the Planner is seen to hold it', async () => {
+it('keeps text whose save reply was lost after Stop tracking, until a save confirms it', async () => {
   const env = await setup();
   const panel = openCard(env, 'it-shed');
   const notes = () => within(panel).getByRole('textbox', { name: 'Notes' }) as HTMLTextAreaElement;
@@ -131,6 +131,9 @@ it('lets go of text whose save reply was lost once the Planner is seen to hold i
   await act(async () => { await env.store.poll(); });
   expect(env.byId('it-shed').notes).toBe('Saved, but the reply was lost.');
   await act(async () => { env.store.dismissUnconfirmed(lost!.requestId); });
+  expect(env.store.typed.list()).toMatchObject([{ text: 'Saved, but the reply was lost.' }]);
+  await act(async () => { fireEvent.blur(notes()); });
+  expect(env.store.typed.list()).toEqual([]);
 
   await env.device.patch('it-shed', 2, { notes: 'Changed on the phone.' }, env.otherRid());
   await act(async () => { await env.store.poll(); });
@@ -140,7 +143,7 @@ it('lets go of text whose save reply was lost once the Planner is seen to hold i
 });
 
 describe('card detail with the offline queue', () => {
-  it('hands an offline edit to the queue once, then follows the Planner again', async () => {
+  it('keeps one copy of text edited twice offline, sends it once, then follows the Planner again', async () => {
     const env = await setup({ offlineQueue: true });
     const panel = openCard(env, 'it-shed');
     const notes = () => within(panel).getByRole('textbox', { name: 'Notes' }) as HTMLTextAreaElement;
@@ -150,12 +153,13 @@ describe('card detail with the offline queue', () => {
     await act(async () => { fireEvent.blur(notes()); });
     fireEvent.change(notes(), { target: { value: 'Written offline, twice.' } });
     await act(async () => { fireEvent.blur(notes()); });
-    expect(env.store.getState().queued).toHaveLength(2);
+    expect(env.store.getState()).toMatchObject({ queued: [], save: { kind: 'offline', queued: 1 } });
+    expect(env.store.typed.list()).toMatchObject([{ text: 'Written offline, twice.', asked: 'Written offline, twice.' }]);
 
     env.faults.readsUnavailable(false);
     await act(async () => { await env.store.poll(); });
     await act(async () => { await env.store.flushQueued(); });
-    expect(env.store.getState().queued).toEqual([]);
+    expect(patches(env).map((c) => c.args[2])).toEqual([{ notes: 'Written offline, twice.' }]);
     expect(env.byId('it-shed').notes).toBe('Written offline, twice.');
     expect(within(panel).queryByRole('alert')).toBeNull();
 

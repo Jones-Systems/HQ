@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ModulePort } from '@hq/contracts';
 import { navigateWithTransition, Splitter, StateView, type ReferencePort, type ReturnContext } from '@hq/ui';
-import { StatusBoard, SyncBanners, WorkToasts } from '../board';
+import { StatusBoard, SyncBanners, TypedNotices, WorkToasts } from '../board';
 import { DraftsPanel, QuickCapture, useCaptureShortcut } from '../capture';
 import {
   DEFAULT_SETTINGS, isLive, reviewBucketsFor, useWorkState,
@@ -241,6 +241,7 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
           <div className="wd-topbar-end"><BarStatus store={store} state={state} />{session.example && <ExampleMarker />}</div>
         </div>
         <DraftsPanel drafts={drafts} store={store} feedback={feedback} />
+        <TypedNotices store={store} state={state} feedback={feedback} openItemId={itemId} />
         <div ref={areaRef} className={`wd-workarea${itemId && !sheet ? ' wd-workarea--detail' : ''}`}>
           <div className="wd-page" inert={Boolean(itemId && sheet)}><ScrollArea ui={ui} pageKey={pageKey} ready={ready}>{body}</ScrollArea></div>
           {itemId && !sheet && <>

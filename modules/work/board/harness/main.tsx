@@ -8,7 +8,7 @@ import { createDraftStore, DraftsPanel, QuickCapture, useCaptureShortcut } from 
 import { CardDetail, createDetailState } from '../../detail';
 import { createFeedback } from '../feedback';
 import { StatusBoard } from '../StatusBoard';
-import { SyncBanners } from '../SyncStatus';
+import { SyncBanners, TypedNotices } from '../SyncStatus';
 import { useUndoShortcut, WorkToasts } from '../WorkToasts';
 import './harness.css';
 
@@ -87,7 +87,7 @@ async function prepare(open: string | null) {
   const scenario = params.get('scenario');
   if (scenario === 'conflict' && open) {
     const item = store.getState().confirmed!.items.find((candidate) => candidate.id === open)!;
-    detail.setBuffer(open, 'notes', { text: `${item.notes} Mine: two thin coats.`.trim(), base: item.notes });
+    store.typeText(open, 'notes', `${item.notes} Mine: two thin coats.`.trim());
     await editElsewhere(open, { notes: `${item.notes} Theirs: one thick coat.`.trim() });
     await store.poll();
   }
@@ -138,6 +138,7 @@ function Harness() {
         <div className="harness-board work-ui">
           <SyncBanners store={store} state={state} />
           <DraftsPanel drafts={drafts} store={store} feedback={feedback} />
+          <TypedNotices store={store} state={state} feedback={feedback} openItemId={open} />
           <StatusBoard store={store} state={state} feedback={feedback} selectedId={open} onOpenItem={setOpen} onCapture={setCapture} />
         </div>
         {open && <CardDetail store={store} state={state} feedback={feedback} itemId={open} onClose={() => setOpen(null)} detail={detail} />}

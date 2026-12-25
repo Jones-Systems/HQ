@@ -1,9 +1,10 @@
 import type { PlannerPort, RecoveryIntent } from './port';
 import type { QueuedWrite, UnconfirmedWrite } from './store';
+import { TEXT_FIELDS, type TypedText } from './typed';
 import { STATUS_IDS, type Settings } from './types';
 
-// Durable Work state (G1): the offline queue, the unconfirmed writes with the adapter's recorded intents, and the HQ
-// drafts, kept on this device through a persistence the production shell registers for the live Planner. One hub per
+// Durable Work state (G1): the offline queue, the unconfirmed writes with the adapter's recorded intents, the text
+// typed on cards that the Planner has not confirmed, and the HQ drafts, kept on this device through a persistence the production shell registers for the live Planner. One hub per
 // persistence aggregates every store that uses it (several HQ projects share one Planner) into a single document.
 // Nothing here talks to the Planner; the store decides what is queued, sent or restored.
 
@@ -15,7 +16,7 @@ export const DURABLE_SCHEMA = 'hq.work-durable/v1';
 /** An unconfirmed write as stored: the write plus the adapter's recorded intent, taken when it became unconfirmed. */
 export interface DurableUnconfirmed extends UnconfirmedWrite { intent: RecoveryIntent | null }
 
-export interface DurableEntries { queued: QueuedWrite[]; unconfirmed: DurableUnconfirmed[] }
+export interface DurableEntries { queued: QueuedWrite[]; unconfirmed: DurableUnconfirmed[]; typed: readonly TypedText[] }
 
 /** What a store receives when it claims the stored entries; `dropped` counts malformed ones that were not kept. */
 export interface DurableRestore extends DurableEntries { dropped: number }
@@ -96,7 +97,7 @@ function createHub(persistence: WorkPersistence, now: () => Date): Hub {
   let stored: Stored | null = null;
   let entriesClaimed = false;
   let draftsClaimed = false;
-  const slots = new Set<{ queued: QueuedWrite[]; unconfirmed: DurableUnconfirmed[] }>();
+  const slots = new Set<DurableEntries>();
   const handles = new Set<{ drafts: unknown[] }>();
   const listeners = new Set<() => void>();
 
@@ -131,12 +132,14 @@ function createHub(persistence: WorkPersistence, now: () => Date): Hub {
   function aggregate() {
     const claimedEntries = entriesClaimed || !stored;
     const claimedDrafts = draftsClaimed || !stored;
+    const typed = [...(stored?.typed ?? []), ...[...slots].flatMap((slot) => slot.typed)];
     return structuredClone({
       schema: DURABLE_SCHEMA,
       savedAt: now().toISOString(),
       queued: [...(claimedEntries ? [] : stored!.queued), ...[...slots].flatMap((slot) => slot.queued)],
       unconfirmed: [...(claimedEntries ? [] : stored!.unconfirmed), ...[...slots].flatMap((slot) => slot.unconfirmed)],
       drafts: [...(claimedDrafts ? [] : stored!.drafts), ...[...handles].flatMap((handle) => handle.drafts)],
+      ...(typed.length ? { typed } : {}),
     });
   }
 
@@ -174,21 +177,25 @@ function createHub(persistence: WorkPersistence, now: () => Date): Hub {
 
   return {
     slot() {
-      const own = { queued: [] as QueuedWrite[], unconfirmed: [] as DurableUnconfirmed[] };
+      const own: DurableEntries = { queued: [], unconfirmed: [], typed: [] };
       slots.add(own);
       return {
         async claim() {
           await load();
-          if (!stored || entriesClaimed) return { queued: [], unconfirmed: [], dropped: 0 };
+          if (!stored) return { queued: [], unconfirmed: [], typed: [], dropped: 0 };
+          // Held here at once, so a save in between still carries them until the store has restored them. Two projects
+          // can hold text for the same field of a card; the second is left for the next store.
+          const first = stored.typed.filter((entry, i, all) => all.findIndex(({ itemId, field }) => itemId === entry.itemId && field === entry.field) === i);
+          own.typed = first;
+          stored.typed = stored.typed.filter((entry) => !first.includes(entry));
+          if (entriesClaimed) return { queued: [], unconfirmed: [], typed: first, dropped: 0 };
           entriesClaimed = true;
-          // Held here at once, so a save in between still carries them until the store has restored them.
           own.queued = stored.queued;
           own.unconfirmed = stored.unconfirmed;
-          return { queued: stored.queued, unconfirmed: stored.unconfirmed, dropped: stored.dropped };
+          return { queued: stored.queued, unconfirmed: stored.unconfirmed, typed: first, dropped: stored.dropped };
         },
         update(entries) {
-          own.queued = entries.queued;
-          own.unconfirmed = entries.unconfirmed;
+          Object.assign(own, entries);
           void save();
         },
         settle: save,
@@ -234,9 +241,11 @@ const isStrings = (value: unknown): value is string[] => Array.isArray(value) &&
 const oneOf = <T extends string>(value: unknown, allowed: readonly T[]): value is T => typeof value === 'string' && (allowed as readonly string[]).includes(value);
 
 function parseDocument(raw: unknown): Stored | null {
-  if (raw === null || raw === undefined) return { queued: [], unconfirmed: [], drafts: [], dropped: 0 };
+  if (raw === null || raw === undefined) return { queued: [], unconfirmed: [], typed: [], drafts: [], dropped: 0 };
   if (!isRecord(raw) || raw.schema !== DURABLE_SCHEMA) return null;
-  if (!Array.isArray(raw.queued) || !Array.isArray(raw.unconfirmed) || !Array.isArray(raw.drafts)) return null;
+  // Absent before typed text was kept, and while there is none.
+  const { typed = [] } = raw;
+  if (!Array.isArray(raw.queued) || !Array.isArray(raw.unconfirmed) || !Array.isArray(raw.drafts) || !Array.isArray(typed)) return null;
   let dropped = 0;
   const queued: QueuedWrite[] = [];
   for (const entry of raw.queued) {
@@ -250,8 +259,12 @@ function parseDocument(raw: unknown): Stored | null {
     if (read && !unconfirmed.some((u) => u.requestId === read.requestId)) unconfirmed.push(read);
     else dropped += 1;
   }
-  return { queued, unconfirmed, drafts: [...raw.drafts], dropped };
+  const texts = typed.filter(isTyped);
+  return { queued, unconfirmed, typed: texts, drafts: [...raw.drafts], dropped: dropped + typed.length - texts.length };
 }
+
+const isTyped = (value: unknown): value is TypedText => isRecord(value) && isText(value.itemId) && oneOf(value.field, TEXT_FIELDS)
+  && typeof value.text === 'string' && typeof value.base === 'string' && (value.asked === undefined || typeof value.asked === 'string');
 
 function validAnchor(value: unknown): boolean {
   if (!isRecord(value)) return false;

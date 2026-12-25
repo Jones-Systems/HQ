@@ -1,11 +1,12 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react';
 import { Button, InlineNotice, StateView, StatusChip, StatusIndicator, type StatusTone } from '@hq/ui';
 import {
-  DURABLE_SCOPE_NOTE, formatClock, STATUS_LABEL, UNCONFIRMED_SCOPE_NOTE,
+  changedElsewhere, DURABLE_SCOPE_NOTE, formatClock, STATUS_LABEL, UNCONFIRMED_SCOPE_NOTE,
   type Item, type PatchField, type QueuedWrite, type UnconfirmedWrite, type WorkState, type WorkStore, type WriteOp,
 } from '../core';
 import { fieldWords } from '../detail/edits';
-import { failureMessage } from './actions';
+import { failureMessage, reportWrite } from './actions';
+import type { Feedback } from './feedback';
 import { useRetry } from './useRetry';
 import './feedback.css';
 
@@ -193,6 +194,50 @@ function plainValue(value: unknown): string {
     .map((key) => entry[key]).filter(Boolean).join(' · ')).join('\n');
 }
 
+/** What the user entered for a field, to read and copy. */
+function YourValue({ field, value }: { field: PatchField; value: unknown }) {
+  return (
+    <label className="work-field">
+      <span className="work-field-label">Your {fieldWords([field])}</span>
+      <textarea className="work-input" readOnly rows={3} value={plainValue(value)} />
+    </label>
+  );
+}
+
+/**
+ * Typed text that needs a choice while its card cannot ask: the field changed elsewhere and the card is not open, or
+ * the Planner no longer has the card.
+ */
+export function TypedNotices({ store, state, feedback, openItemId }: { store: WorkStore; state: WorkState; feedback: Feedback; openItemId: string | null }) {
+  const typed = useSyncExternalStore(store.typed.subscribe, store.typed.list, store.typed.list);
+  const waiting = typed.flatMap((entry) => {
+    const gone = state.confirmed !== null && !state.confirmed.items.some((item) => item.id === entry.itemId);
+    return gone || (entry.itemId !== openItemId && changedElsewhere(state, entry)) ? [{ ...entry, gone }] : [];
+  });
+  if (!waiting.length) return null;
+  return (
+    <div className="work-sync">
+      {waiting.map(({ itemId, field, text, gone }) => {
+        const discard = () => store.discardText(itemId, field);
+        const keep = async () => {
+          const outcome = await store.keepText(itemId, field);
+          if (outcome) reportWrite(feedback, outcome, `Kept your ${fieldWords([field])}`);
+        };
+        return (
+          <InlineNotice
+            key={`${itemId} ${field}`} tone="warning" live="polite"
+            title={gone ? failureMessage({ kind: 'not_found' })! : 'Changed elsewhere'}
+            actions={gone ? [{ label: 'Discard', onAction: discard }] : [{ label: 'Keep mine', onAction: () => void keep() }, { label: 'Use theirs', onAction: discard }]}
+          >
+            {describeWrite({ op: 'patch', id: itemId, revision: 0, patch: {} }, state)}
+            <YourValue field={field} value={text} />
+          </InlineNotice>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * One queued write that waits for the user, with what it holds. Keep mine compares it with the Planner again and sends
  * it; Discard drops it. It stays on this device until one of them is chosen.
@@ -210,12 +255,7 @@ export function QueuedNotice({ entry, store, state, live }: { entry: QueuedWrite
       ]}
     >
       {describeWrite(write, state, 'title' in entry.base ? entry.base : undefined)}
-      {write.op === 'patch' && (Object.keys(write.patch) as PatchField[]).map((field) => (
-        <label className="work-field" key={field}>
-          <span className="work-field-label">Your {fieldWords([field])}</span>
-          <textarea className="work-input" readOnly rows={3} value={plainValue(write.patch[field])} />
-        </label>
-      ))}
+      {write.op === 'patch' && (Object.keys(write.patch) as PatchField[]).map((field) => <YourValue key={field} field={field} value={write.patch[field]} />)}
     </InlineNotice>
   );
 }
