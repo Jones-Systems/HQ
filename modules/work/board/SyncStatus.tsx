@@ -272,7 +272,10 @@ export function SyncBanners({ store, state }: { store: WorkStore; state: WorkSta
   const offline = state.confirmed !== null && (state.save.kind === 'offline' || state.load === 'unavailable');
   const synced = state.lastSyncedAt ? formatClock(state.lastSyncedAt, zoneOf(state)) : null;
   const stuck = stuckWrites(state);
-  if (!(offline && !inBar) && !state.held && state.unconfirmed.length === 0 && stuck.length === 0) return null;
+  // Said for as long as it is true: a restart would lose these.
+  const typed = useSyncExternalStore(store.typed.subscribe, store.typed.list, store.typed.list);
+  const notKept = state.durable === 'failed' && state.queued.length + state.unconfirmed.length + typed.length > 0;
+  if (!(offline && !inBar) && !notKept && !state.held && state.unconfirmed.length === 0 && stuck.length === 0) return null;
   return (
     <div className="work-sync">
       {offline && !inBar && (
@@ -283,6 +286,11 @@ export function SyncBanners({ store, state }: { store: WorkStore; state: WorkSta
         >
           {state.durable === 'ok' ? 'Changes are kept on this device until the Planner is available.'
             : `${OFFLINE_BANNER}. What you see may be out of date.`}
+        </InlineNotice>
+      )}
+      {notKept && (
+        <InlineNotice tone="danger" variant="bar" live="assertive" title="Not kept on this device">
+          HQ could not save your latest changes on this device. Keep HQ open until the Planner has them, or copy them first.
         </InlineNotice>
       )}
       {state.held && (

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DURABLE_SCHEMA, durableDrafts, registerWorkDurability, resetWorkDurability } from '../durability';
 import { createFixturePlanner } from '../fixtures/adapter';
 import type { Item } from '../types';
-import { createWorkStore, DURABLE_SCOPE_NOTE, UNCONFIRMED_SCOPE_NOTE, type QueuedWrite, type WorkStoreOptions } from '../store';
+import { changedElsewhere, createWorkStore, DURABLE_SCOPE_NOTE, UNCONFIRMED_SCOPE_NOTE, type QueuedWrite, type WorkStoreOptions } from '../store';
 import { clock, counter, gate, memoryPersistence, network, setup, settled, type Harness, type SetupOptions } from './queue-support';
 
 afterEach(() => resetWorkDurability());
@@ -22,7 +22,7 @@ function unconfirmed(requestId: string, write: QueuedWrite['write'], over: Recor
 
 const intent = (requestId: string) => ({ v: 1, requestId, sentAfterVersion: 3, call: { route: 'patch', params: { requestId } } });
 
-const document = (parts: { queued?: unknown[]; unconfirmed?: unknown[]; drafts?: unknown[] } = {}) => ({
+const document = (parts: { queued?: unknown[]; unconfirmed?: unknown[]; drafts?: unknown[]; typed?: unknown[] } = {}) => ({
   schema: DURABLE_SCHEMA, savedAt: AT, queued: [], unconfirmed: [], drafts: [], ...parts,
 });
 
@@ -99,7 +99,7 @@ describe('the durable hub', () => {
     await h.goOffline();
     await h.store.patch(h.byTitle('A').id, { notes: 'kept' });
     await vi.waitFor(() => expect(p.control.started).toBe(1));
-    expect(p.last()).toEqual({ schema: DURABLE_SCHEMA, savedAt: expect.stringMatching(/^2026-/u), queued: [expect.objectContaining({ state: 'queued', write: expect.objectContaining({ op: 'patch' }) })], unconfirmed: [], drafts: [] });
+    expect(p.last()).toEqual({ schema: DURABLE_SCHEMA, savedAt: expect.stringMatching(/^2026-/u), writer: expect.any(String), queued: [expect.objectContaining({ state: 'queued', write: expect.objectContaining({ op: 'patch' }) })], unconfirmed: [], drafts: [] });
     await h.store.poll(); // no change to the entries
     await settled();
     expect(p.control.started).toBe(1);
@@ -361,7 +361,7 @@ describe('restore', () => {
     expect(h.net.writes()).toEqual([]);
   });
 
-  it('drops malformed entries and counts them in one warning', async () => {
+  it('sets malformed entries aside as they were, for good, and counts them in one warning', async () => {
     const p = memoryPersistence();
     const h = await open(p);
     const a = h.fixture.control.stored().find((item) => item.title === 'A')!;
@@ -379,9 +379,21 @@ describe('restore', () => {
     await h.store.load();
     expect(h.store.getState().queued).toEqual([good]);
     expect(h.store.getState().unconfirmed.map((u) => u.requestId)).toEqual(['lost-ok']);
-    expect(noticeTexts(h).filter((text) => text.startsWith('Ignored'))).toEqual(['Ignored 8 unreadable changes kept on this device.']);
+    const aside = 'HQ could not read 8 changes kept on this device. They were set aside, not deleted.';
+    expect(noticeTexts(h).filter((text) => text.includes('set aside'))).toEqual([aside]);
     expect(noticeTexts(h)).toContain('Restored 2 changes kept on this device.');
-    expect(h.store.getState().notices.find((n) => n.text.startsWith('Ignored'))!.tone).toBe('warning');
+    expect(h.store.getState().notices.find((n) => n.text === aside)!.tone).toBe('warning');
+    h.store.dismissUnconfirmed('lost-ok');
+    await vi.waitFor(() => expect(p.last()).toMatchObject({ unconfirmed: [], damaged: [{}, expect.anything(), expect.anything(), expect.anything(), expect.anything(), good, { requestId: 'lost-bad' }, 'junk'] }));
+    // They stay, and are not counted again.
+    resetWorkDurability();
+    const again = await open(p);
+    again.net.down();
+    await again.store.load();
+    expect(noticeTexts(again).some((text) => text.includes('set aside'))).toBe(false);
+    again.store.discardQueued(good.queueId);
+    await vi.waitFor(() => expect(p.last()!.queued).toEqual([]));
+    expect(p.last()!.damaged).toHaveLength(8);
   });
 
   it('keeps an unusable intent from losing its write', async () => {
@@ -393,7 +405,7 @@ describe('restore', () => {
     await h.store.load();
     expect(h.store.getState().unconfirmed.map((u) => u.requestId)).toEqual(['lost-odd']);
     expect(h.stub.adopted).toEqual([]);
-    expect(noticeTexts(h).some((text) => text.startsWith('Ignored'))).toBe(false);
+    expect(noticeTexts(h).some((text) => text.includes('set aside'))).toBe(false);
   });
 
   it('makes no notice when nothing is stored', async () => {
@@ -674,26 +686,203 @@ describe('typed text', () => {
     expect(noticeTexts(h)).toEqual(expect.arrayContaining(['Restored 1 change kept on this device.', 'Sent 1 queued change.']));
   });
 
-  it('from two projects for the same field is all kept: the second goes to the next store', async () => {
+  it('from two windows for the same field is all kept: the second follows once the first is settled, and is not sent unseen', async () => {
     const at = await ids();
-    const stored = [at(typed('A', 'from one')), at(typed('A', 'from two')), at(typed('B', 'other'))];
+    const stored = [at(typed('A', 'from one')), at(typed('A', 'from two', { asked: 'from two' })), at(typed('B', 'other'))];
     const p = memoryPersistence(document({ typed: stored } as never));
     const one = await open(p);
     await one.store.load();
     expect(one.store.typed.list().map(({ text }) => text)).toEqual(['from one', 'other']);
     one.store.discardText(one.byTitle('B').id, 'notes');
     await vi.waitFor(() => expect((p.last()!.typed as { text: string }[]).map(({ text }) => text).sort()).toEqual(['from one', 'from two']));
-    const two = await open(p);
-    await two.store.load();
-    expect(two.store.typed.list().map(({ text }) => text)).toEqual(['from two']);
+    one.store.discardText(one.byTitle('A').id, 'notes');
+    expect(one.store.typed.list()).toEqual([at(typed('A', 'from two'))]);
+    await one.store.flushQueued();
+    expect(one.net.writes()).toEqual([]);
   });
 
-  it('that cannot be read is counted, and the rest is kept', async () => {
+  it('that cannot be read is set aside, and the rest is kept', async () => {
     const at = await ids();
     const p = memoryPersistence(document({ typed: [at(typed('A', 'kept')), { itemId: 'x', field: 'status', text: 'no', base: '' }, null] } as never));
     const h = await open(p);
     await h.store.load();
     expect(h.store.typed.list()).toMatchObject([{ text: 'kept' }]);
-    expect(noticeTexts(h)).toContain('Ignored 2 unreadable changes kept on this device.');
+    expect(noticeTexts(h)).toContain('HQ could not read 2 changes kept on this device. They were set aside, not deleted.');
+  });
+});
+
+describe('a file from an HQ that kept typed text inside its writes', () => {
+  const V1 = 'hq.work-durable/v1';
+  const LEFT = { notes: 'typed offline' };
+  async function upgraded(parts: (item: Item) => Parameters<typeof document>[0], options: SetupOptions = {}) {
+    const p = memoryPersistence();
+    const h = await open(p, options);
+    const a = h.fixture.control.stored().find((item) => item.title === 'A')! as Item;
+    p.set({ ...document(parts(a)), schema: V1 });
+    h.net.down();
+    await h.store.load();
+    return { p, h, a };
+  }
+  const patchOf = (a: Item, patch: Record<string, unknown>) => ({ op: 'patch' as const, id: a.id, revision: a.revision, patch });
+
+  it('has that text moved to where only a confirmation or a discard removes it, and still sends it', async () => {
+    const { p, h, a } = await upgraded((item) => ({ queued: [queued(patchOf(item, LEFT), item), queued(patchOf(item, { ...LEFT, notes: 'typed later', kind: 'idea' }), { ...item, ...LEFT })] }));
+    expect(h.store.typed.list()).toEqual([{ itemId: a.id, field: 'notes', text: 'typed later', base: '', asked: 'typed later' }]);
+    expect(h.store.getState().queued).toMatchObject([{ write: { patch: { kind: 'idea' } } }]);
+    h.net.up();
+    await h.store.poll();
+    expect(h.stored('A')).toMatchObject({ notes: 'typed later', kind: 'idea' });
+    await vi.waitFor(() => expect(p.last()).toMatchObject({ schema: DURABLE_SCHEMA, queued: [] }));
+    expect(p.last()).not.toHaveProperty('typed');
+  });
+
+  it('keeps the text of an unconfirmed write after Stop tracking and a restart, and asks before saving it', async () => {
+    const { p, h, a } = await upgraded((item) => ({ unconfirmed: [unconfirmed('lost-note', patchOf(item, LEFT), { intent: intent('lost-note') })] }));
+    expect(h.stub.adopted).toEqual([intent('lost-note')]);
+    h.store.dismissUnconfirmed('lost-note');
+    await vi.waitFor(() => expect(p.last()).toMatchObject({ unconfirmed: [], typed: [{ itemId: a.id, text: 'typed offline', base: null }] }));
+    resetWorkDurability();
+    const next = await open(p);
+    await next.store.load();
+    expect(next.net.writes()).toEqual([]);
+    expect(next.store.typed.list()).toMatchObject([{ text: 'typed offline' }]);
+    expect(changedElsewhere(next.store.getState(), next.store.typed.list()[0]!)).toBe(true);
+    await next.store.keepText(a.id, 'notes');
+    expect(next.stored('A').notes).toBe('typed offline');
+  });
+
+  it('keeps readable text whose base is damaged, and leaves a refused reused ID as it was', async () => {
+    const reused = (item: Item) => queued(patchOf(item, { title: 'Held' }), item, { state: 'rejected', error: { kind: 'request_id_reused', requestId: 'x' } as never });
+    const { h, a } = await upgraded((item) => ({ queued: [{ ...queued(patchOf(item, LEFT), item), base: null }, reused(item)] }));
+    expect(h.store.typed.list()).toEqual([{ itemId: a.id, field: 'notes', text: 'typed offline', base: null, asked: 'typed offline' }]);
+    expect(h.store.getState()).toMatchObject({ held: { requestId: expect.any(String) }, queued: [{ write: { patch: { title: 'Held' } } }] });
+  });
+
+  it('is written in a version that earlier copies refuse to write over', () => {
+    // Every HQ with this file so far saves only over a document whose schema is exactly v1.
+    expect(DURABLE_SCHEMA).not.toBe(V1);
+  });
+});
+
+describe('a damaged entry', () => {
+  it.each([
+    ['a list with nothing in it to show', { next_steps: [null] }],
+    ['a list that is not one', { next_steps: 'Wash' }],
+    ['a value HQ does not know', { kind: { is: 'odd' } }],
+  ])('is set aside before the card shows it: %s', async (_name, patch) => {
+    const p = memoryPersistence();
+    const h = await open(p);
+    const a = h.fixture.control.stored().find((item) => item.title === 'A')! as Item;
+    p.set(document({ queued: [queued({ op: 'patch', id: a.id, revision: 1, patch: patch as never }, a, { state: 'conflict', conflict: { fields: Object.keys(patch), current: a } })] }));
+    h.net.down();
+    await h.store.load();
+    expect(h.store.getState().queued).toEqual([]);
+    expect(noticeTexts(h)).toContain('HQ could not read 1 change kept on this device. It was set aside, not deleted.');
+  });
+
+  it('typed text whose base is damaged is still shown', async () => {
+    const p = memoryPersistence();
+    const h = await open(p);
+    const { id } = h.fixture.control.stored().find((item) => item.title === 'A')!;
+    p.set(document({ typed: [{ itemId: id, field: 'notes', text: 'readable', base: null }] } as never));
+    h.net.down();
+    await h.store.load();
+    expect(h.store.typed.list()).toEqual([{ itemId: id, field: 'notes', text: 'readable', base: null }]);
+  });
+});
+
+it('keeps the recorded intent of a lost request through a second restart, beside its text', async () => {
+  const p = memoryPersistence();
+  const h = await open(p);
+  const a = h.fixture.control.stored().find((item) => item.title === 'A')! as Item;
+  p.set(document({
+    unconfirmed: [unconfirmed('lost-note', { op: 'patch', id: a.id, revision: 1, patch: { notes: 'mine' } }, { intent: intent('lost-note') })],
+    typed: [{ itemId: a.id, field: 'notes', text: 'mine', base: '' }],
+  } as never));
+  h.net.down();
+  await h.store.load();
+  h.store.typeText(a.id, 'title', 'something else');
+  await vi.waitFor(() => expect(p.last()).toMatchObject({ typed: [{}, {}] }));
+  expect(p.last()!.unconfirmed).toMatchObject([{ requestId: 'lost-note', intent: intent('lost-note') }]);
+});
+
+describe('two windows on one file', () => {
+  /** A file with the revision check of the real one: a save over a document this window has not read is refused. */
+  function shared() {
+    let [stored, revision]: [unknown, number] = [null, 0];
+    const window = () => {
+      let seen = 0;
+      const faults = { save: false };
+      return { faults, persistence: {
+        load: async () => { seen = revision; return structuredClone(stored); },
+        save: async (value: unknown) => {
+          if (faults.save || seen !== revision) throw new Error('conflict');
+          stored = structuredClone(value);
+          seen = revision += 1;
+        },
+      } };
+    };
+    return { window, document: () => stored as { typed?: { text: string }[]; queued: unknown[] } };
+  }
+  async function twoWindows() {
+    const file = shared();
+    const [first, second] = [file.window(), file.window()];
+    const h = await setup({ load: false, recovery: true, store: { persistence: first.persistence } });
+    const other = createWorkStore(h.net.port, { now: h.now, newRequestId: counter('two-', 8), persistence: second.persistence });
+    await h.store.load();
+    await other.load();
+    await h.goOffline();
+    await other.poll();
+    return { file, h, other, second, id: h.byTitle('A').id };
+  }
+  const texts = (file: ReturnType<typeof shared>) => (file.document().typed ?? []).map(({ text }) => text).sort();
+
+  it('keeps the text of both, for the same field too, and shows both after a restart', async () => {
+    const { file, h, other, id } = await twoWindows();
+    h.store.typeText(id, 'notes', 'from one');
+    await settled();
+    other.typeText(id, 'notes', 'from two');
+    await vi.waitFor(() => expect(texts(file)).toEqual(['from one', 'from two']));
+    expect(other.getState().durable).toBe('ok');
+    h.store.typeText(id, 'notes', 'from one, longer');
+    await vi.waitFor(() => expect(texts(file)).toEqual(['from one, longer', 'from two']));
+    other.discardText(id, 'notes');
+    await vi.waitFor(() => expect(texts(file)).toEqual(['from one, longer']));
+    other.typeText(id, 'notes', 'from two again');
+    await vi.waitFor(() => expect(texts(file)).toHaveLength(2));
+
+    const next = createWorkStore(h.net.port, { now: h.now, persistence: file.window().persistence });
+    await next.load();
+    const [shown] = next.typed.list();
+    next.discardText(id, 'notes');
+    expect([shown!.text, next.typed.list()[0]!.text].sort()).toEqual(['from one, longer', 'from two again']);
+  });
+
+  it('says so, for as long as it is true, when a change could not be kept, and keeps trying', async () => {
+    const { file, other, second, id } = await twoWindows();
+    second.faults.save = true;
+    other.typeText(id, 'notes', 'from two');
+    await other.saveText(id, 'notes');
+    await vi.waitFor(() => expect(other.getState().durable).toBe('failed'));
+    await vi.waitFor(() => expect(other.getState().notices.map(({ text }) => text)).toContain('The Planner is unavailable, and HQ could not keep your changes on this device. Keep HQ open until they are sent.'));
+    expect(other.getState().notices.some(({ text }) => text.includes('Changes are kept'))).toBe(false);
+    second.faults.save = false;
+    await other.poll();
+    await vi.waitFor(() => expect(other.getState().durable).toBe('ok'));
+    expect(texts(file)).toEqual(['from two']);
+  });
+
+  it('never writes over a file that a newer HQ has written meanwhile', async () => {
+    const newer = { schema: 'hq.work-durable/v3', queued: [], unconfirmed: [], drafts: [] };
+    let [stored, refuse]: [unknown, boolean] = [null, false];
+    const h = await setup({ load: false, store: { persistence: { load: async () => stored, save: async (value) => { if (refuse) throw new Error('conflict'); stored = value; } } } });
+    await h.store.load();
+    [stored, refuse] = [newer, true];
+    h.store.typeText(h.byTitle('A').id, 'notes', 'mine');
+    await vi.waitFor(() => expect(durable(h)).toBe('failed'));
+    refuse = false;
+    h.store.typeText(h.byTitle('A').id, 'notes', 'mine, longer');
+    await settled();
+    expect(stored).toBe(newer);
   });
 });

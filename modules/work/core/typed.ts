@@ -13,9 +13,12 @@ export interface TypedText {
   field: TextField;
   /** The text as it is now. */
   text: string;
-  /** What the field held when this was typed over it. Another value in the Planner means it changed elsewhere. */
-  base: string;
-  /** The text as the person last left the field, until it is sent. */
+  /**
+   * What the field held when this was typed over it. Another value in the Planner means it changed elsewhere. Null when
+   * that is not known (text from an older or damaged file): then the person chooses.
+   */
+  base: string | null;
+  /** The text as the person last left the field, until a request carries it. It is sent only while it is still the text. */
   asked?: string;
 }
 
@@ -26,20 +29,35 @@ export const textValue = (field: TextField, text: string) => (field === 'area' &
 
 /** `changed` runs after every change, before the listeners. */
 export function createTypedTexts(changed: () => void) {
+  /** Two windows can leave text for the same field. The first is the field's text; the next follows once it is settled. */
   let all: readonly TypedText[] = [];
+  let current: readonly TypedText[] = [];
   const listeners = new Set<() => void>();
   const is = (itemId: string, field: TextField) => (entry: TypedText) => entry.itemId === itemId && entry.field === field;
   const update = (next: readonly TypedText[]) => {
     all = next;
+    current = next.filter((entry) => next.find(is(entry.itemId, entry.field)) === entry);
     changed();
     for (const listener of listeners) listener();
   };
   const get = (itemId: string, field: TextField) => all.find(is(itemId, field));
-  const put = (entry: TypedText) => update([...all.filter((other) => !is(entry.itemId, entry.field)(other)), entry]);
+  const put = (entry: TypedText) => {
+    const held = get(entry.itemId, entry.field);
+    update(held ? all.map((other) => (other === held ? entry : other)) : [...all, entry]);
+  };
   return {
-    list: () => all,
+    /** The text of each field that has some. */
+    list: () => current,
+    /** Everything to keep on this device. */
+    stored: () => all,
     get,
     put,
+    /** Text kept from an earlier session. A field's second text is not sent by itself: the person has not seen it yet. */
+    restore(entries: readonly TypedText[]): void {
+      const taken = [...all];
+      for (const { asked, ...entry } of entries) taken.push(asked === undefined || taken.some(is(entry.itemId, entry.field)) ? entry : { ...entry, asked });
+      update(taken);
+    },
     /** The only way typed text goes away. Text typed since the confirmed one stays, now typed over that. */
     settle(itemId: string, field: TextField, by: { confirmed: string } | 'discarded'): void {
       const entry = get(itemId, field);

@@ -223,9 +223,10 @@ describe('notes whose save never arrived', () => {
     expect(h.store.typed.list()).toMatchObject([{ text: 'mine and more', asked: 'mine and more' }]);
     await act(async () => { await h.store.poll(); await h.store.flushQueued(); });
     expect(h.sent()).toEqual(['mine']);
+    // Nothing is left to apply: the lost text is not what the person wants any more.
     await h.check();
-    await act(async () => { await h.store.retryUnconfirmed(h.store.getState().unconfirmed[0]!.requestId); });
     await settle();
+    expect(h.sent()).toEqual(['mine', 'mine and more']);
     expect(h.stored().notes).toBe('mine and more');
     expect(h.store.getState()).toMatchObject({ queued: [], unconfirmed: [] });
   });
@@ -325,7 +326,7 @@ describe('a change made offline that the Planner cannot take', () => {
     expect(h.store.getState().queued).toEqual([]);
   });
 
-  it.each([['open', 'Synthetic refusal.'], ['closed', 'The Planner did not take what you typed as the notes of “Repaint the shed”. It is kept on the card.']])('refused text stays on its %s card', async (card, words) => {
+  it.each(['open', 'closed'])('refused text stays on its %s card, with the Planner’s reason', async (card) => {
     const h = await setup({ offlineQueue: true });
     await h.goOffline();
     h.type('mine');
@@ -334,7 +335,7 @@ describe('a change made offline that the Planner cannot take', () => {
     vi.spyOn(h.device, 'patch').mockRejectedValueOnce(new PlannerPortError({ kind: 'invalid', errors: [{ field: 'notes', message: 'Synthetic refusal.' }] }));
     h.faults.readsUnavailable(false);
     await h.poll();
-    expect(screen.getAllByText(words).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('The Planner did not take what you typed as the notes of “Repaint the shed”. Synthetic refusal. It is kept on the card.').length).toBeGreaterThan(0);
     expect(h.stored().notes).toBe('Primer first.');
     expect(h.store.typed.list()).toMatchObject([{ text: 'mine' }]);
   });
