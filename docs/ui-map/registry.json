@@ -11281,6 +11281,7 @@
     "modules/social/nav/workspace.ts",
     "modules/social/nav/brand.ts",
     "modules/social/nav/freshness.tsx",
+    "modules/social/nav/leave-guard.tsx",
     "modules/social/ui/frame.tsx",
     "modules/social/ui/social-ui.css",
     "modules/social/nav/nav.css",
@@ -11360,6 +11361,10 @@
      "value": "The Social workspace could not be refreshed"
     },
     {
+     "kind": "text",
+     "value": "A Social draft is not saved"
+    },
+    {
      "kind": "storage",
      "value": "hq.social.sidebar.v1"
     },
@@ -11380,7 +11385,8 @@
     "Desktop delegates section navigation to the shell. Calendar moves the shared brand picker, sync indicator and notices into its controls. Other sections keep the brand row",
     "First load shows a skeleton or a failure with one Try again. A bad destination offers Open overview",
     "When unreachable, edits stay visible and saves, moves and runs pause. A failed refresh can retain stale data and a later refresh can announce recovery",
-    "Reference entry shows the origin. Brand project mismatch warns without switching projects. Example mode identifies itself"
+    "Reference entry shows the origin. Brand project mismatch warns without switching projects. Example mode identifies itself",
+    "Unsaved draft text holds the first quit, close or reload with a notice, also from another domain. Closing again while the notice shows leaves without saving"
    ],
    "keyboard": [
     "N outside typing and dialogs opens `library/new`",
