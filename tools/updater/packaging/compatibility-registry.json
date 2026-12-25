@@ -130,6 +130,7 @@
         "modules/work/capture/drafts.ts",
         "modules/work/core/durability.ts",
         "modules/work/core/store.ts",
+        "modules/work/core/typed.ts",
         "modules/work/core/types.ts",
         "modules/work/core/validation.ts",
         "modules/work/live/durable.ts",
@@ -137,7 +138,7 @@
         "modules/work/live/wire.ts",
         "packages/contracts/src/index.ts"
       ],
-      "sha256": "56d31f82566480494b1478976ee33330d3dabe3c4608825ff4ce90e97196e231"
+      "sha256": "a78713eb5a0359fcaab82cd2ebbf4b6e2c377a03dea90887a050d3e0d77287f4"
     }
   ],
   "nonProfileSources": [
