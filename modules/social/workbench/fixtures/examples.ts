@@ -119,7 +119,7 @@ export function createWorkbenchFixture(options: WorkbenchFixtureOptions = {}): W
     ...base,
     snapshot: () => base.snapshot(),
     saveDraft: (draft) => base.saveDraft(draft),
-    addBrand: (name) => base.addBrand(name),
+    addBrand: (name, requestId) => base.addBrand(name, requestId),
     run: (id) => base.run(id),
     async submitRun(tool, input, isExample, options) {
       if (!simulateExampleRuns || disposed) return base.submitRun(tool, input, isExample, options);

@@ -13,7 +13,7 @@ export interface SocialServiceParams {
   readonly sample: { readonly tool: string };
   readonly run: { readonly id: string };
   readonly saveContent: Readonly<Record<string, unknown>>;
-  readonly addBrand: { readonly name: string };
+  readonly addBrand: { readonly name: string; readonly request_id?: string };
   readonly setBrandProject: { id: string; project_id: string | null };
   readonly source: { id: string };
   readonly saveSource: {

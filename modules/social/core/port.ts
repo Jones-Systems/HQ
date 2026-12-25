@@ -31,8 +31,8 @@ export const DEFAULT_BRAND_ID = 'default';
 export const FEATURE_HQ_EDITORIAL_TIMEBOX = 'hq-editorial-timebox-v1';
 export const FEATURE_HQ_REFERENCES = 'hq-references-v1';
 export const FEATURE_HQ_BRAND_PROJECT = 'hq-brand-project-v1';
-/** A new draft may carry a `request_id`; saving again with the same one returns the draft it already made. */
-export const FEATURE_HQ_DRAFT_REQUEST = 'hq-draft-request-v1';
+/** A new draft or brand may carry a request ID; asking again with the same one returns what it already made. */
+export const FEATURE_HQ_REQUEST_ID = 'hq-request-id-v1';
 
 /**
  * Fields that exist only as proposals to the Social service owner
@@ -109,7 +109,7 @@ export interface WorkspaceSnapshot {
 }
 
 export type DraftFields = Omit<Draft, 'id' | 'version' | 'updated_at'>;
-/** `request_id` (32 lowercase hex digits) is sent only to a service that advertises `hq-draft-request-v1`. */
+/** `request_id` (32 lowercase hex digits) is sent only to a service that advertises `hq-request-id-v1`. */
 export type SaveDraft = DraftFields & ({ id?: undefined; request_id?: string } | { id: string; version: number });
 
 export type PortError =
@@ -144,8 +144,8 @@ export interface SocialWorkspacePort {
   snapshot(): Promise<WorkspaceSnapshot>;
   /** content class; `conflict` on a stale version, never a silent overwrite */
   saveDraft(draft: SaveDraft): Promise<Draft>;
-  /** content class */
-  addBrand(name: string): Promise<Brand>;
+  /** content class; `requestId` as in `SaveDraft` */
+  addBrand(name: string, requestId?: string): Promise<Brand>;
   /** read class */
   example(tool: ToolId): Promise<Record<string, unknown>>;
   /** read class */

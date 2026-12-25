@@ -80,6 +80,7 @@ export function encodeWork(route: unknown, params: unknown): Encoded | null {
 }
 // Type-level check: the replay original is the same closed mutation input, never raw JSON bytes.
 export function encodeOriginal(call: WorkMutationCall): Encoded | null { return encodeWork(call.route, call.params); }
+const socialRequestId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v);
 /** The snapshot read, also used to learn or refresh the workspace token; it alone has the larger response cap. */
 const workspaceRead = (): Encoded => ({ method: 'GET', path: SOCIAL_PATHS.workspace, loss: 'unavailable', maxResponse: LIMITS.socialWorkspace });
 export function encodeSocial(route: unknown, p: unknown): Encoded | null {
@@ -89,7 +90,7 @@ export function encodeSocial(route: unknown, p: unknown): Encoded | null {
   if (route === 'workspace') return keys(p, []) ? workspaceRead() : null;
   if (route === 'run' || route === 'source') return keys(p, ['id']) && id(p.id) ? { method: 'GET', path: path + p.id, loss: 'unavailable' } : null;
   if (route === 'sample') return keys(p, ['tool']) && typeof p.tool === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(p.tool) ? { method: 'GET', path: path + p.tool, loss: 'unavailable' } : null;
-  if (route === 'addBrand' && (!keys(p, ['name']) || typeof p.name !== 'string')) return null;
+  if (route === 'addBrand' && (!keys(p, ['name'], ['request_id']) || typeof p.name !== 'string' || ('request_id' in p && !socialRequestId(p.request_id)))) return null;
   if (route === 'submitRun' && (!keys(p, ['tool', 'input', 'is_example'], ['source_ids']) || typeof p.tool !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(p.tool) || !record(p.input) || typeof p.is_example !== 'boolean' || ('source_ids' in p && (!Array.isArray(p.source_ids) || p.source_ids.length > 20 || !p.source_ids.every(id))))) return null;
   if (route === 'setBrandProject') {
     if (!keys(p, ['id', 'project_id']) || !(p.id === 'default' || id(p.id)) || !(p.project_id === null || (typeof p.project_id === 'string' && p.project_id.length >= 1 && p.project_id.length <= 160 && p.project_id.trim() === p.project_id && !/[\u0000-\u001f\u007f-\u009f]/u.test(p.project_id)))) return null;
@@ -119,7 +120,7 @@ export function encodeSocial(route: unknown, p: unknown): Encoded | null {
   if (route === 'saveContent') {
     if (!keys(p, ['title', 'body', 'brand_id', 'channel', 'planned_date', 'archived'], ['id', 'version', 'planning_slot', 'links', 'request_id']) || !['title', 'body', 'brand_id', 'channel', 'planned_date'].every(k => typeof p[k] === 'string') || !/^$|^\d{4}-\d{2}-\d{2}$/.test(p.planned_date as string) || (p.archived !== 0 && p.archived !== 1) || (('id' in p || 'version' in p) && (!id(p.id) || !integer(p.version)))) return null;
     if ('links' in p && (!Array.isArray(p.links) || p.links.length > 30 || p.links.some(link => !referenceEnvelope(link)))) return null;
-    if ('request_id' in p && ('id' in p || typeof p.request_id !== 'string' || !/^[0-9a-f]{32}$/.test(p.request_id))) return null;
+    if ('request_id' in p && ('id' in p || !socialRequestId(p.request_id))) return null;
     if ('planning_slot' in p && p.planning_slot !== null && (!record(p.planning_slot) || !keys(p.planning_slot, ['start', 'duration_minutes', 'timezone']) || typeof p.planning_slot.start !== 'string' || !integer(p.planning_slot.duration_minutes) || typeof p.planning_slot.timezone !== 'string')) return null;
   }
   const body = canonical(payload);

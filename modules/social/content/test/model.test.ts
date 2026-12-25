@@ -75,8 +75,7 @@ describe('calendar model', () => {
 });
 
 import { calendarRange, draftGridEvent, gridPlanning } from '../calendar-time';
-import { sameStoredFields } from '../actions';
-import { FEATURE_HQ_EDITORIAL_TIMEBOX, draftFields } from '../../core';
+import { FEATURE_HQ_EDITORIAL_TIMEBOX, draftFields, sameStoredFields } from '../../core';
 
 describe('editorial calendar time conversion', () => {
   const draft = drafts.find((item) => item.planned_date && !item.archived)!;

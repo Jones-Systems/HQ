@@ -149,6 +149,23 @@ class RepeatedRequest(DraftCase):
         draft = self.harness.save(title='Stored')
         self.refused({'title': 'x', 'id': draft['id'], 'version': 1, 'request_id': self.REQUEST}, 'Invalid request ID')
 
+    def test_a_brand_asked_for_again_with_the_same_id_is_made_once(self):
+        def add(name='Fernhill', **changes):
+            return self.post('/api/brands', {'name': name, 'request_id': self.REQUEST, **changes})
+        first = add()
+        self.assertEqual((first.status, first.json['name']), (201, 'Fernhill'))
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            replies = list(pool.map(lambda _: add(), range(16)))
+        self.assertEqual([reply.json for reply in replies], [first.json] * 16)
+        # A brand's ID is its own: a draft may use the same one, and another ID or none makes another brand.
+        self.assertEqual(self.create().json['title'], 'Only once')
+        add(request_id='b' * 32)
+        self.post('/api/brands', {'name': 'Fernhill'})
+        self.assertEqual([brand['name'] for brand in self.get('/api/workspace').json['brands']], ['Fernhill'] * 3 + ['My workspace'])
+        for wrong in ('', None, 'A' * 32):
+            with self.subTest(request_id=wrong):
+                self.assertEqual((add(request_id=wrong).status, add(request_id=wrong).json), (400, {'error': 'Invalid request ID'}))
+
 
 class Update(DraftCase):
     def test_a_matching_version_updates_and_adds_one(self):
@@ -336,7 +353,7 @@ class WithoutZoneData(DraftCase):
     service_options = {'start_runs': False, 'timezones': False, 'fast_sync': True}
 
     def test_timeboxes_are_not_advertised(self):
-        self.assertEqual(self.get('/api/workspace').json['features'], ['hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1', 'hq-draft-request-v1'])
+        self.assertEqual(self.get('/api/workspace').json['features'], ['hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1', 'hq-request-id-v1'])
 
     def test_any_non_null_slot_is_an_unknown_time_zone(self):
         self.refused({'title': 'x', 'planned_date': '2026-10-22', 'planning_slot': SLOT}, 'Unknown time zone')

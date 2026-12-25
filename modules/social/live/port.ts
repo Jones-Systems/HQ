@@ -1,4 +1,4 @@
-import { FEATURE_HQ_BRAND_PROJECT, FEATURE_HQ_DRAFT_REQUEST } from '../core/port';
+import { FEATURE_HQ_BRAND_PROJECT, FEATURE_HQ_REQUEST_ID } from '../core/port';
 import { FEATURE_HQ_SOURCES, FEATURE_HQ_PUBLISHING, validProjectId, type ExtendedSocialWorkspacePort } from '../core/extensions';
 import { guardSource, guardSourceContent, guardConnection, guardPublish } from './extension-guards';
 import {
@@ -84,6 +84,16 @@ export function createLiveSocialPort(transport: SocialServiceTransport, options:
     return workspace;
   }
 
+  /** What the service supports, read once before the first change that depends on it. A failed read makes no change. */
+  async function learnFeatures() {
+    if (features !== null) return;
+    try {
+      await readWorkspace();
+    } catch {
+      fail({ kind: 'unavailable' });
+    }
+  }
+
   function requireFeature(feature: string) {
     if (!features?.includes(feature)) fail({ kind: 'invalid', message: `Capability not available: ${feature}` });
   }
@@ -114,26 +124,21 @@ export function createLiveSocialPort(transport: SocialServiceTransport, options:
       // Capability-bearing fields need one workspace read before the first mutation.
       const carriesLinks = isJsonObject(wire) && Array.isArray(wire.links) && wire.links.length > 0;
       const requestId = isJsonObject(wire) ? wire.request_id : undefined;
-      if (features === null && (carriesLinks || requestId !== undefined || (isJsonObject(wire) && wire.planning_slot != null))) {
-        // A failed pre-read makes no mutation.
-        try {
-          await readWorkspace();
-        } catch {
-          fail({ kind: 'unavailable' });
-        }
-      }
+      if (carriesLinks || requestId !== undefined || (isJsonObject(wire) && wire.planning_slot != null)) await learnFeatures();
       const checked = checkDraft(wire, { features: features ?? [] });
       if (!checked.ok) fail(checked.error);
       const { fields, target, links } = checked.value;
       const body = { ...fields, ...(target ? { id: target.id, version: target.version } : {}), ...(links ? { links } : {}),
-        ...(requestId !== undefined && features?.includes(FEATURE_HQ_DRAFT_REQUEST) ? { request_id: requestId } : {}) };
+        ...(requestId !== undefined && features?.includes(FEATURE_HQ_REQUEST_ID) ? { request_id: requestId } : {}) };
       return guarded(await call('saveContent', body), (value) => guardDraft(value, features ?? []));
     },
 
-    async addBrand(name): Promise<Brand> {
+    async addBrand(name, requestId): Promise<Brand> {
       const checked = checkBrandName(name);
       if (!checked.ok) fail(checked.error);
-      return guarded(await call('addBrand', { name: checked.value }), guardBrand);
+      if (requestId) await learnFeatures();
+      const body = { name: checked.value, ...(requestId && features?.includes(FEATURE_HQ_REQUEST_ID) ? { request_id: requestId } : {}) };
+      return guarded(await call('addBrand', body), guardBrand);
     },
 
     async example(tool): Promise<Record<string, unknown>> {

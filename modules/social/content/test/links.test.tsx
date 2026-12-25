@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReferenceEnvelope } from '@hq/contracts';
 import type { ReferencePort } from '@hq/ui';
 import {
-  createFixtureWorkspace, draftFields, FIXTURE_IDS, PortFailure, recordCalls, resetSocialSessions, socialSession,
-  FEATURE_HQ_BRAND_PROJECT, FEATURE_HQ_DRAFT_REQUEST, FEATURE_HQ_REFERENCES,
+  createFixtureWorkspace, draftFields, FIXTURE_IDS, PortFailure, recordCalls, resetSocialSessions, sameStoredFields, socialSession,
+  FEATURE_HQ_BRAND_PROJECT, FEATURE_HQ_REQUEST_ID, FEATURE_HQ_REFERENCES,
 } from '../../core';
 import { createSocialReferenceProvider } from '../../references';
 import { SocialContent } from '../SocialContent';
 import { addDraftLink, referenceSavePort, saveDraftLinks, UNSAVED_LINKS } from '../links';
-import { sameStoredFields, reconcileUnknownSave } from '../actions';
+import { reconcileUnknownSave } from '../actions';
 import { SocialDomain } from '../../nav';
 
 afterEach(() => { cleanup(); resetSocialSessions(); });
@@ -210,7 +210,7 @@ describe('Social draft references', () => {
   });
 
   it('links changed elsewhere on the draft a lost save had made are a conflict, not an endless unknown result', async () => {
-    const features = [FEATURE_HQ_REFERENCES, FEATURE_HQ_DRAFT_REQUEST];
+    const features = [FEATURE_HQ_REFERENCES, FEATURE_HQ_REQUEST_ID];
     const s = setup(features);
     await s.session.load(s.recorded.port);
     s.session.openEditor('new', null, { title: 'Linked', body: 'First text', brand_id: 'default', channel: 'X', planned_date: '', archived: 0, links: [envelope] });
@@ -225,6 +225,21 @@ describe('Social draft references', () => {
     expect(await s.session.saveEditor(port, 'new')).toBeNull();
     expect(Object.values(s.session.getState().editors)).toMatchObject([{ status: 'conflict', fields: { body: 'Newer text' } }]);
     expect(s.controls.inspect().content.filter((draft) => draft.title === 'Linked')).toMatchObject([{ body: 'First text', links: [], version: 2 }]);
+  });
+
+  it('links changed since a lost save end up on the one draft it had made', async () => {
+    const features = [FEATURE_HQ_REFERENCES, FEATURE_HQ_REQUEST_ID];
+    const s = setup(features);
+    await s.session.load(s.recorded.port);
+    s.session.openEditor('new', null, { title: 'Linked', body: 'Text', brand_id: 'default', channel: 'X', planned_date: '', archived: 0, links: [envelope] });
+    vi.spyOn(s.recorded.port, 'saveDraft').mockImplementationOnce(async (request) => {
+      await s.port.saveDraft(request);
+      throw new PortFailure({ kind: 'unknown', attemptedAt: '2026-10-20T12:00:00Z' });
+    });
+    await s.session.saveEditor(referenceSavePort(s.recorded.port, features), 'new');
+    s.session.editDraft('new', { links: [] });
+    expect(await s.session.saveEditor(referenceSavePort(s.recorded.port, features), 'new')).toMatchObject({ links: [], version: 2 });
+    expect(s.controls.inspect().content.filter((draft) => draft.title === 'Linked')).toMatchObject([{ links: [], version: 2 }]);
   });
 
   it('strips even an empty links field when the flag is absent', async () => {

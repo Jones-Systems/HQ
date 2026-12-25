@@ -48,7 +48,7 @@ MESSAGES = {
 
 DRAFT_FIELDS = ('title', 'body', 'brand_id', 'channel', 'planned_date', 'archived',
                 'id', 'version', 'planning_slot', 'links', 'request_id')
-BRAND_FIELDS = ('name',)
+BRAND_FIELDS = ('name', 'request_id')
 RUN_FIELDS = ('tool', 'input', 'is_example')
 _RUN_ID = _REQUEST_ID = re.compile('[0-9a-f]{32}')
 _SAFE_INTEGER = 2 ** 53 - 1
@@ -114,8 +114,17 @@ class DraftInput(NamedTuple):
     links: Any
     #: (id, version) for an update.
     target: tuple[str, int] | None
-    #: The client's own ID for a new draft, so that asking again after a lost reply does not make a second one.
     request_id: str | None = None
+
+
+def check_request_id(data: dict[str, Any]) -> str | None:
+    """The client's own ID for a new draft or brand, so that asking again after a lost reply does not make a second one."""
+    if 'request_id' not in data:
+        return None
+    value = data['request_id']
+    if not isinstance(value, str) or _REQUEST_ID.fullmatch(value) is None:
+        raise ValidationError(MESSAGES['request_id'])
+    return value
 
 
 def check_draft(data: dict[str, Any], *, brand_ids: Collection[str], timezones: bool = True) -> DraftInput:
@@ -139,8 +148,8 @@ def check_draft(data: dict[str, Any], *, brand_ids: Collection[str], timezones: 
             raise ValidationError(MESSAGES['version'])
         target = (identifier, version)
     links = references.check_links(data['links']) if 'links' in data else UNSET
-    request_id = data.get('request_id')
-    if 'request_id' in data and (target or not isinstance(request_id, str) or _REQUEST_ID.fullmatch(request_id) is None):
+    request_id = check_request_id(data)
+    if request_id and target:
         raise ValidationError(MESSAGES['request_id'])
     return DraftInput(title=title, body=body, brand_id=brand, channel=channel, planned_date=planned,
                       archived=archived, slot=slot, links=links, target=target, request_id=request_id)
