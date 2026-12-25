@@ -132,6 +132,35 @@ it('checks, saves settings and installs again after an update that did not start
   expect(await next.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: true, status: { phase: 'scheduled' } });
   expect(f.schedule).toHaveBeenCalledTimes(2);
 });
+it.each([
+  ['its files are damaged', { code: 'ENOENT' }, 'integrity', 'The scheduled update could not be installed because its files are damaged. Cancel it, then download it again.', 'available'],
+  ['its build record is unreadable', { code: 'invalid' }, 'integrity', 'The scheduled update could not be installed because its files are damaged. Cancel it, then download it again.', 'available'],
+  ['its check could not run', { code: 'ENOENT', syscall: 'spawn /usr/bin/codesign' }, 'unverified', 'The scheduled update could not be installed at this start. HQ tries again at its next start, or you can cancel it.', 'ready'],
+  ['too many earlier versions are kept', { code: 'space' }, 'space', 'The scheduled update could not be installed because HQ already keeps as many earlier versions as it may. Cancel it to stay on this version.', 'ready'],
+])('says why a scheduled update was not installed, and lets it be cancelled, when %s', async (_name, failure, code, message, after) => {
+  const f = fixture();
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });
+  // The answer to scheduling was lost, so only the installation itself knows that it was accepted.
+  f.schedule.mockRejectedValueOnce(Error('unknown durable result'));
+  await f.host.call('schedule', { candidateId: f.selected.candidateId });
+  const next = createUpdateHost({ installed: installed(), record: f.record, schedule: f.schedule, cancelScheduled: f.cancelScheduled, platform: 'darwin', architecture: 'arm64', notInstalled: failure, adapters: { storage: f.storage, discover: f.discover, clock: f.clock } });
+  hosts.push(next);
+  expect(await next.call('status', {})).toMatchObject({ ok: true, status: { phase: 'scheduled', error: { code, message } } });
+  expect(await next.call('check', {})).toMatchObject({ ok: false, code: 'busy' });
+  expect(await next.call('cancelScheduled', {})).toMatchObject({ ok: true, status: { phase: after, error: null } });
+  expect(f.cancelScheduled).toHaveBeenCalledOnce();
+  // From here on it is an ordinary update again.
+  for (const [route, phase] of [['download', 'ready'], ['schedule', 'scheduled']] as const) expect(await next.call(route, { candidateId: f.selected.candidateId })).toMatchObject({ ok: true, status: { phase } });
+  expect(await next.call('cancelScheduled', {})).toMatchObject({ ok: true, status: { phase: 'ready' } });
+});
+it('lets a scheduled update be cancelled that no saved record knows any more', async () => {
+  const f = fixture();
+  const next = createUpdateHost({ installed: installed(), record: f.record, schedule: f.schedule, cancelScheduled: f.cancelScheduled, platform: 'darwin', architecture: 'arm64', notInstalled: { code: 'ENOENT' }, adapters: { storage: f.storage, discover: f.discover, clock: f.clock } });
+  hosts.push(next);
+  expect(await next.call('status', {})).toMatchObject({ status: { phase: 'scheduled', candidate: null } });
+  expect(await next.call('cancelScheduled', {})).toMatchObject({ ok: true, status: { phase: 'idle', error: null } });
+  expect(await next.call('check', {})).toMatchObject({ ok: true, status: { phase: 'available' } });
+});
 it.each(['held', 'awaiting-health', 'prepared'])('changes nothing while a recovery is unfinished (%s)', async state => {
   const f = fixture();
   const held = createUpdateHost({ installed: installed(), record: f.record, schedule: f.schedule, cancelScheduled: f.cancelScheduled, platform: 'darwin', architecture: 'arm64', recovery: { state, message: 'held' }, adapters: { storage: f.storage, discover: f.discover, clock: f.clock } });

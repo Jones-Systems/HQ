@@ -18,6 +18,8 @@ export interface UpdateHostOptions {
   readonly schedule: (candidate: PreparedCandidate) => Promise<void>;
   readonly cancelScheduled: () => Promise<void>;
   readonly recovery?: UpdateStatus['recovery'];
+  /** The accepted update this start could not begin to install, with the failure. It is still scheduled. */
+  readonly notInstalled?: { readonly code?: unknown; readonly syscall?: unknown } | null;
   readonly platform?: string;
   readonly architecture?: string;
   readonly adapters?: {
@@ -50,6 +52,13 @@ function explain(code: UpdateErrorCode, action?: string, downloadKept = false): 
   if (code === 'unverified' && action === 'download') return 'HQ could not check the download, so it was not kept. Download it again.';
   return messages[code];
 }
+/** Why this start could not install the scheduled update. Unreadable metadata in its bundle is damage, as at Install. */
+function explainNotInstalled(failure: { readonly code?: unknown }): NonNullable<UpdateStatus['error']> {
+  if (isDamaged(failure) || failure.code === 'invalid') return { code: 'integrity', message: 'The scheduled update could not be installed because its files are damaged. Cancel it, then download it again.' };
+  // Installing begins by keeping the version before it; the disk is not checked until later.
+  if (failure.code === 'space') return { code: 'space', message: 'The scheduled update could not be installed because HQ already keeps as many earlier versions as it may. Cancel it to stay on this version.' };
+  return { code: 'unverified', message: 'The scheduled update could not be installed at this start. HQ tries again at its next start, or you can cancel it.' };
+}
 const defaultClock: UpdateClock = {
   now: () => Date.now(), random: () => Math.random(),
   setTimeout: (callback, milliseconds) => { const timer = setTimeout(callback, milliseconds); timer.unref(); return timer; },
@@ -80,10 +89,12 @@ export function createUpdateHost(options: UpdateHostOptions) {
   /** A finished rollback is only news: HQ checked the restored app before it started. Any other recovery holds every update action. */
   const unfinished = recovery !== null && !restored;
   let preferences: UpdatePreferences = { automaticChecks: true, backgroundDownload: false };
-  let phase: UpdateStatus['phase'] = !supported ? 'unavailable' : unfinished ? 'held' : 'idle';
-  let candidate: DiscoveredCandidate | null = null, prepared: PreparedCandidate | null = null, scheduled = false;
+  /** The installation itself knows what is still accepted; what this host saved about it can be older. */
+  let notInstalled = options.notInstalled ? explainNotInstalled(options.notInstalled) : null;
+  let candidate: DiscoveredCandidate | null = null, prepared: PreparedCandidate | null = null, scheduled = notInstalled !== null;
+  let phase: UpdateStatus['phase'] = !supported ? 'unavailable' : unfinished ? 'held' : scheduled ? 'scheduled' : 'idle';
   let lastCheckedAt: string | null = null, nextCheckAt: string | null = null;
-  let progress: UpdateStatus['progress'] = null, error: UpdateStatus['error'] = null;
+  let progress: UpdateStatus['progress'] = null, error: UpdateStatus['error'] = notInstalled;
   /** An installation request ended without a known result. HQ settles it when it next starts; nothing else here may clear it. */
   let uncertain = false;
   let disposed = false, started = false, initialized: Promise<void> | null = null, initializationFailed = false;
@@ -179,7 +190,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
         prepared = contract.validatePreparedCandidate(value.prepared);
       }
       if (value.scheduled && !prepared) throw new UpdateFailure('integrity');
-      // Not scheduled any more, whatever was saved: this start came after the accepted installation was tried.
+      // The saved flag no longer counts: this start came after the accepted installation was tried.
       phase = unfinished ? 'held' : restingPhase();
     })().catch(value => { initializationFailed = true; fail(failureCode(value)); throw value; });
     return initialized;
@@ -248,9 +259,12 @@ export function createUpdateHost(options: UpdateHostOptions) {
         try {
           await options.cancelScheduled();
           scheduled = false;
+          // Damaged files are fetched afresh; Download replaces the copy that is still there.
+          if (notInstalled?.code === 'integrity') prepared = null;
+          notInstalled = null;
           await persist();
         } catch { throw new UpdateFailure('recovery-required'); }
-        phase = 'ready'; error = null; scheduleCheck(); emit();
+        phase = restingPhase(); error = null; scheduleCheck(); emit();
       });
     }
     if (scheduled) return result('busy');

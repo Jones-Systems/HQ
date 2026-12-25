@@ -78,7 +78,7 @@ function phaseDescription(status: UpdateStatus) {
     case 'downloading': return 'The update is downloading in the background. You can cancel the download.';
     case 'verifying': return 'HQ is checking the downloaded update before it can be scheduled.';
     case 'ready': return 'The download is verified. Choose Install on next launch to accept this exact update.';
-    case 'scheduled': return 'This update will install the next time HQ starts, after this session ends. You can cancel before then.';
+    case 'scheduled': return status.error ? 'HQ tries to install this update each time it starts, until you cancel it.' : 'This update will install the next time HQ starts, after this session ends. You can cancel before then.';
     case 'held': return 'Installation is paused until the recovery state is resolved.';
     case 'error': return 'The update action did not complete. Review the message below.';
   }

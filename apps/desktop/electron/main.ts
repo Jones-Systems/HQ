@@ -31,6 +31,7 @@ interface BootstrapContext {
   readonly record: InstallationRecord;
   readonly installed: BuildReceipt | null;
   readonly recovery: UpdateStatus['recovery'];
+  readonly notInstalled: { readonly code?: unknown; readonly syscall?: unknown } | null;
   markMainReady(): Promise<boolean>;
   markRendererReady(): Promise<boolean>;
   schedule(candidate: PreparedCandidate): Promise<void>;
@@ -46,6 +47,7 @@ const updateOptions = () => ({
   installed: bootstrap?.installed ?? null,
   record: bootstrap?.record ?? null,
   recovery: bootstrap?.recovery ?? null,
+  notInstalled: bootstrap?.notInstalled ?? null,
   schedule: async (candidate: PreparedCandidate) => { if (!bootstrap) throw Error('Updates unavailable'); await bootstrap.schedule(candidate); },
   cancelScheduled: async () => { if (!bootstrap) throw Error('Updates unavailable'); await bootstrap.cancelScheduled(); },
 });

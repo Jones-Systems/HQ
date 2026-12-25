@@ -265,6 +265,17 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
     await checkpoint('stage-retry-ready', clone(journal));
     return { journal, claim };
   }
+  /** Ends an update that has replaced nothing yet, so the installed app may start again. Its files stay, as after any rollback. */
+  async function abandon(record, self) {
+    let journal = await read(record);
+    ensure(journal && (journal.resumeState ?? journal.state) === 'prepared' && journal.prior !== null, 'The update can no longer be abandoned.', 'recovery-required');
+    await untouchedTarget(record, journal);
+    journal = await resume(record, journal);
+    const claim = await readStageClaim(record, journal);
+    if (claim !== null) return (await quarantineStage(record, journal, self, claim)).journal;
+    ensure(await absent(journal.stagePath) && await absent(journal.failedPath), 'Stage preparation has an unknown effect.', 'recovery-required');
+    return save(record, journal, { state: 'restored' });
+  }
   async function activate(record, self) {
     let journal = await read(record);
     ensure(journal && !TERMINAL.includes(journal.state), 'No prepared transaction is available.', 'recovery-required');
@@ -459,7 +470,7 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
     if (journal.state === 'held') return { state: 'held', message: journal.reason === 'incompatible-recovery' ? 'The new app opened the existing profile. Both bundles are retained; compatibility must be checked before recovery.' : 'The update is held. No live app is stopped and profile files are preserved. Use the installer to inspect recovery.' };
     return { state: journal.state, message: 'An HQ update is awaiting startup health. Profile files remain in place.' };
   }
-  return { native, state, read, save, prepare, admit, activate, requestLaunch, registerLaunch, acknowledge, reconcileHealth, recover, hold, verifyIdentity, publicRecovery, journalFile, healthFile };
+  return { native, state, read, save, prepare, admit, abandon, activate, requestLaunch, registerLaunch, acknowledge, reconcileHealth, recover, hold, verifyIdentity, publicRecovery, journalFile, healthFile };
 }
 async function isCandidateRetained(stateRoot, acceptedId, options = {}) {
   absolute(stateRoot, 'state root');

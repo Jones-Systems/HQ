@@ -90,6 +90,8 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
   let gate;
   let journal;
   let handoff = false;
+  /** An accepted update this start could not begin to install. It stays accepted: the next start tries again, and the person can cancel it. */
+  let notInstalled = null;
   const consentFile = path.join(record.stateRoot, 'scheduled.json');
   async function consumeTransactionConsent(current, consent) {
     if (consent === null) return null;
@@ -137,18 +139,28 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
           ensure(evidence === 'dead' || evidence === 'stale', 'An update is still running or has an unknown process.', 'recovery-required');
         }
         if (journal.state === 'held' && journal.reason === 'incompatible-recovery') throw new UpdateError('recovery-required', 'Legacy profile compatibility requires explicit recovery.');
-        await native.verifyBundle(journal.candidate.bundlePath, receiptOf(journal.candidate.manifest));
-        journal = await engine.save(record, journal, { initiating: self });
-        handoff = true;
+        try { await native.verifyBundle(journal.candidate.bundlePath, receiptOf(journal.candidate.manifest)); }
+        catch (error) {
+          // This update cannot go on. While it has replaced nothing, it ends here and the installed app starts.
+          if ((journal.resumeState ?? journal.state) !== 'prepared') throw error;
+          journal = await engine.abandon(record, self);
+        }
+        if (journal.state !== 'restored') {
+          journal = await engine.save(record, journal, { initiating: self });
+          handoff = true;
+        }
       } else if (consent !== null) {
         validateConsent(consent, record, engine);
-        journal = await engine.prepare(record, consent.candidate, { initiating: self, consentId: consent.consentId ?? null });
-        await consumeTransactionConsent(journal, consent);
-        handoff = true;
-      } else {
-        ensure(!launch, 'Unexpected launch state.');
-        await engine.verifyIdentity(record.targetPath, record.installed, record);
-        lease = await state.claimSession(record, self);
+        const before = digest(journal);
+        try {
+          journal = await engine.prepare(record, consent.candidate, { initiating: self, consentId: consent.consentId ?? null });
+          await consumeTransactionConsent(journal, consent);
+          handoff = true;
+        } catch (error) {
+          // Only while no transaction was begun is the installed app untouched, and may it start once it passes its own check.
+          if (digest(await engine.read(record)) !== before) throw error;
+          notInstalled = Object.freeze({ code: error.code, syscall: error.syscall });
+        }
       }
       if (handoff) {
         await native.spawnHelper(record, journal.candidate, journal.operationId);
@@ -160,6 +172,9 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
         app.exit(0);
         return { state: 'handoff', operationId: journal.operationId };
       }
+      ensure(!launch, 'Unexpected launch state.');
+      await engine.verifyIdentity(record.targetPath, record.installed, record);
+      lease = await state.claimSession(record, self);
     }
     await gate.release();
     gate = null;
@@ -230,6 +245,7 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
     get record() { return record; },
     get installed() { return launch ? receiptOf(journal.candidate.manifest) : installed; },
     get recovery() { return engine.publicRecovery(journal); },
+    get notInstalled() { return notInstalled; },
     async markMainReady() { mainReady = true; return markReady(); },
     async markRendererReady() { rendererReady = true; return markReady(); },
     dispose,

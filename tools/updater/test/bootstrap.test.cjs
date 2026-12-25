@@ -153,6 +153,125 @@ test('an ordinary start after a rollback runs the restored app, reports it, and 
   }
 });
 
+test('a damaged scheduled update does not stop HQ from starting, and can be cancelled there', async t => {
+  const f = await fixture(t);
+  await f.writeRecord();
+  useAppProcess(f);
+  await run(options(f, fakeApp(f.record.appName), async () => {}));
+  await getContext().schedule(f.candidate);
+  await getContext().dispose();
+  const consent = path.join(f.record.stateRoot, 'scheduled.json');
+  await fs.unlink(path.join(f.candidate.bundlePath, 'Contents/Resources/app/build-receipt.json'));
+  useAppProcess(f, 402);
+  let imported = false;
+  assert.equal((await run(options(f, fakeApp(f.record.appName), async () => { imported = true; }))).state, 'running');
+  assert.equal(imported, true);
+  // The installed version runs, nothing was begun, and the acceptance is the person's to cancel.
+  assert.deepEqual(getContext().installed, f.prior);
+  assert.equal(getContext().notInstalled.code, 'ENOENT');
+  assert.equal((await readJson(consent)).candidate.candidateId, f.candidate.candidateId);
+  assert.equal(await f.engine.read(f.record), null);
+  assert.equal(f.calls.some(call => call[0] === 'spawnHelper'), false);
+  await getContext().cancelScheduled();
+  await assert.rejects(readJson(consent), { code: 'ENOENT' });
+  await getContext().dispose();
+  useAppProcess(f, 403);
+  assert.equal((await run(options(f, fakeApp(f.record.appName), async () => {}))).state, 'running');
+  assert.equal(getContext().notInstalled, null);
+  await getContext().dispose();
+});
+
+test('a scheduled update whose check cannot run now is installed at a later start', async t => {
+  const f = await fixture(t);
+  await f.writeRecord();
+  useAppProcess(f);
+  await run(options(f, fakeApp(f.record.appName), async () => {}));
+  await getContext().schedule(f.candidate);
+  await getContext().dispose();
+  const { verifyBundle } = f.native;
+  f.native.verifyBundle = async (bundlePath, expected) => {
+    if (bundlePath === f.candidate.bundlePath) throw Object.assign(new Error('no free process'), { code: 'EAGAIN', syscall: 'spawn /usr/bin/codesign' });
+    return verifyBundle(bundlePath, expected);
+  };
+  useAppProcess(f, 402);
+  assert.equal((await run(options(f, fakeApp(f.record.appName), async () => {}))).state, 'running');
+  assert.equal(getContext().notInstalled.code, 'EAGAIN');
+  await getContext().dispose();
+  f.native.verifyBundle = verifyBundle;
+  useAppProcess(f, 403);
+  assert.equal((await run(options(f, fakeApp(f.record.appName), async () => assert.fail('main imported')))).state, 'handoff');
+});
+
+test('a sound update that may not be installed beside the ones already kept does not stop HQ from starting', async t => {
+  const f = await fixture(t);
+  await f.writeRecord();
+  let pid = 400;
+  const accept = async () => {
+    useAppProcess(f, pid += 1);
+    await run(options(f, fakeApp(f.record.appName), async () => {}));
+    await getContext().schedule(f.candidate);
+    await getContext().dispose();
+    useAppProcess(f, pid += 1);
+  };
+  for (let update = 1; update <= 3; update += 1) {
+    await accept();
+    assert.equal((await run(options(f, fakeApp(f.record.appName), async () => assert.fail('main imported')))).state, 'handoff');
+    f.processes.clear();
+    f.setSelf(f.helperIdentity);
+    await f.locked(async () => f.engine.requestLaunch(f.record, await f.engine.activate(f.record, f.self), f.self));
+    f.processes.delete(303);
+    const journal = await f.engine.read(f.record);
+    await f.locked(() => f.engine.recover(f.record, f.self, { operationId: journal.operationId, expectedSequence: journal.sequence }));
+  }
+  await accept();
+  assert.equal((await run(options(f, fakeApp(f.record.appName), async () => {}))).state, 'running');
+  assert.equal(getContext().notInstalled.code, 'space');
+  await getContext().cancelScheduled();
+  await getContext().dispose();
+});
+
+for (const stage of ['untouched', 'partly copied', 'replaced']) test(`an update damaged after HQ handed it over does not stop HQ from starting while the installed app is in place (${stage})`, async t => {
+  let armed = stage !== 'untouched';
+  const stop = { 'partly copied': 'stage-creation-recorded', replaced: 'after-retain-prior' }[stage];
+  const f = await fixture(t, { checkpoint: async name => { if (armed && name === stop) { armed = false; throw new Error('power lost'); } } });
+  await f.writeRecord();
+  useAppProcess(f);
+  await run(options(f, fakeApp(f.record.appName), async () => {}));
+  await getContext().schedule(f.candidate);
+  await getContext().dispose();
+  useAppProcess(f, 402);
+  assert.equal((await run(options(f, fakeApp(f.record.appName), async () => assert.fail('main imported')))).state, 'handoff');
+  if (stage !== 'untouched') {
+    f.processes.clear();
+    f.setSelf(f.helperIdentity);
+    await assert.rejects(f.activate(), /power lost/);
+  }
+  await fs.unlink(path.join(f.candidate.bundlePath, 'Contents/Resources/app/build-receipt.json'));
+  useAppProcess(f, 403);
+  const start = run(options(f, fakeApp(f.record.appName), async () => {}));
+  if (stage === 'replaced') { await assert.rejects(start, { code: 'ENOENT' }); return; }
+  assert.equal((await start).state, 'running');
+  assert.equal(getContext().recovery.state, 'restored');
+  assert.deepEqual(await f.native.verifyBundle(f.record.targetPath, f.prior), f.prior);
+  await getContext().dispose();
+  useAppProcess(f, 404);
+  assert.equal((await run(options(f, fakeApp(f.record.appName), async () => {}))).state, 'running');
+  await getContext().dispose();
+});
+
+test('an unusable scheduled update never lets an installed app start that fails its own check', async t => {
+  const f = await fixture(t);
+  await f.writeRecord();
+  useAppProcess(f);
+  await run(options(f, fakeApp(f.record.appName), async () => {}));
+  await getContext().schedule(f.candidate);
+  await getContext().dispose();
+  for (const bundle of [f.candidate.bundlePath, f.record.targetPath]) await fs.unlink(path.join(bundle, 'Contents/Resources/app/build-receipt.json'));
+  useAppProcess(f, 402);
+  await assert.rejects(run(options(f, fakeApp(f.record.appName), async () => assert.fail('main imported'))), { code: 'ENOENT' });
+  assert.equal(await f.engine.state.session(f.record), null);
+});
+
 for (const mismatch of ['prior', 'candidate']) test(`HQ-REV-001 resumed transaction preserves ${mismatch}-mismatched consent and holds`, async t => {
   let armed = false;
   const f = await fixture(t, { checkpoint: async name => { if (armed && name === 'prepared') { armed = false; throw new Error('interrupted consent handoff'); } } });
