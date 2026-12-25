@@ -365,6 +365,100 @@ describe('card detail checklist, dates and links', () => {
     expect(patches(env).map((c) => Object.keys(c.args[2] as object))).toEqual([['next_steps'], ['next_steps'], ['next_steps'], ['next_steps']]);
   });
 
+  it('saving an open date form never replaces another date when this one was removed elsewhere', async () => {
+    const day = (id: string, value: string) => ({ id, kind: 'target' as const, precision: 'day' as const, value, time: null, end_time: null, tz: null, note: '' });
+    const env = await setup({ items: [item('it-shed', 'Repaint the shed', 'active', 1024, { dates: [day('date-a', '2026-10-22'), day('date-b', '2026-10-29')] })] });
+    const panel = openCard(env, 'it-shed');
+    fireEvent.click(within(panel).getAllByRole('button', { name: 'Edit' })[0]!);
+    const form = within(panel).getByRole('group', { name: 'Edit date' });
+    fireEvent.change(within(form).getByLabelText(/^Day/u), { target: { value: '2026-10-23' } });
+    await env.device.patch('it-shed', 1, { dates: [day('date-b', '2026-10-29')] }, env.otherRid());
+    await act(async () => { await env.store.poll(); });
+    await act(async () => { fireEvent.click(within(form).getByRole('button', { name: 'Save date' })); });
+    const values = () => env.fixture.control.stored()[0]!.dates.map((d) => d.value);
+    expect(values()).toEqual(['2026-10-29']);
+    await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: 'Keep mine' })); });
+    expect(values()).toEqual(['2026-10-29', '2026-10-23']);
+  });
+
+  it('step text typed while another device changed or removed that step waits for a choice', async () => {
+    const steps = ['Wash', 'Sand'].map((text, i) => ({ id: `step-${i}`, text, done: false }));
+    for (const elsewhere of [[{ ...steps[0]!, text: 'Wash twice' }, steps[1]!], [steps[1]!]]) {
+      const env = await setup({ items: [item('it-shed', 'Repaint the shed', 'active', 1024, { next_steps: steps })] });
+      const panel = openCard(env, 'it-shed');
+      const field = within(panel).getByRole('textbox', { name: 'Step 1' });
+      fireEvent.change(field, { target: { value: 'Wash and rinse' } });
+      await env.device.patch('it-shed', 1, { next_steps: elsewhere }, env.otherRid());
+      await act(async () => { await env.store.poll(); });
+      await act(async () => { fireEvent.blur(field); });
+      const stored = () => env.fixture.control.stored()[0]!.next_steps.map((s) => s.text);
+      expect(stored()).toEqual(elsewhere.map((s) => s.text));
+      await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: 'Keep mine' })); });
+      expect(stored()).toContain('Wash and rinse');
+      cleanup();
+    }
+  });
+
+  describe('quick checklist edits', () => {
+    const steps = ['Wash', 'Sand', 'Paint'].map((text, i) => ({ id: `step-${i}`, text, done: false }));
+    async function openWithHeldSave() {
+      const env = await setup({ items: [item('it-shed', 'Repaint the shed', 'active', 1024, { next_steps: steps })] });
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const patch = env.device.patch;
+      vi.spyOn(env.device, 'patch').mockImplementationOnce(async (...args) => { await held; return patch(...args); });
+      const panel = openCard(env, 'it-shed');
+      const tick = (text: string) => act(async () => { fireEvent.click(within(panel).getByRole('checkbox', { name: `Done: ${text}` })); });
+      return { env, panel, tick, patch, release: () => act(async () => { release(); await new Promise((resolve) => setTimeout(resolve)); }) };
+    }
+    const stored = (env: Env) => env.fixture.control.stored()[0]!.next_steps.map((s) => [s.text, s.done]);
+
+    it('keeps every step ticked while the first save is still on its way', async () => {
+      const h = await openWithHeldSave();
+      await h.tick('Wash');
+      await h.tick('Sand');
+      await h.tick('Paint');
+      await h.release();
+      expect(stored(h.env)).toEqual([['Wash', true], ['Sand', true], ['Paint', true]]);
+    });
+
+    it('keeps every step added while the first save is still on its way, and shows them at once', async () => {
+      const h = await openWithHeldSave();
+      const field = within(h.panel).getByRole('textbox', { name: 'New step' });
+      for (const text of ['Prime', 'Coat', 'Dry']) {
+        await act(async () => { fireEvent.change(field, { target: { value: text } }); });
+        await act(async () => { fireEvent.keyDown(field, { key: 'Enter' }); });
+      }
+      await h.tick('Dry');
+      expect(within(h.panel).getAllByRole<HTMLInputElement>('checkbox').map((box) => box.getAttribute('aria-label'))).toEqual(['Wash', 'Sand', 'Paint', 'Prime', 'Coat', 'Dry'].map((text) => `Done: ${text}`));
+      await h.release();
+      expect(stored(h.env)).toEqual([['Wash', false], ['Sand', false], ['Paint', false], ['Prime', false], ['Coat', false], ['Dry', true]]);
+      expect(h.env.detail.conflict('it-shed')).toBeUndefined();
+    });
+
+    it('keeps both ticks when another device changed the notes', async () => {
+      const h = await openWithHeldSave();
+      await h.patch('it-shed', 1, { notes: 'From another device' }, h.env.otherRid());
+      await h.tick('Wash');
+      await h.tick('Sand');
+      await h.release();
+      expect(stored(h.env)).toEqual([['Wash', true], ['Sand', true], ['Paint', false]]);
+      expect(h.env.detail.conflict('it-shed')).toBeUndefined();
+    });
+
+    it('never overwrites a step added on another device without asking', async () => {
+      const h = await openWithHeldSave();
+      await h.patch('it-shed', 1, { next_steps: [...steps, { id: 'step-9', text: 'From another device', done: false }] }, h.env.otherRid());
+      await h.tick('Wash');
+      await h.tick('Sand');
+      await h.release();
+      expect(stored(h.env)).toEqual([['Wash', false], ['Sand', false], ['Paint', false], ['From another device', false]]);
+      expect(h.env.detail.conflict('it-shed')).toMatchObject({
+        fields: ['next_steps'], mine: { next_steps: [{ text: 'Wash', done: true }, { text: 'Sand', done: true }, { text: 'Paint', done: false }] },
+      });
+    });
+  });
+
   it('adds a typed date only on Save date, keeps a precision change on the same period, and shows Planner errors', async () => {
     const env = await setup();
     const panel = openCard(env, 'it-zine');

@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { animateElement, Button, IconButton, InlineNotice, prefersReducedMotion, StateView, StatusIndicator, type ReferencePort } from '@hq/ui';
 import {
-  areasOf, changedElsewhere, DEFAULT_SETTINGS, formatClock, HORIZONS, KINDS, MOTIVATIONS, plannerToday, PRIORITIES, STATUS_LABEL, LIMITS,
+  areasOf, changedElsewhere, DEFAULT_SETTINGS, formatMoment, HORIZONS, KINDS, MOTIVATIONS, plannerToday, PRIORITIES, STATUS_LABEL, LIMITS,
   type DateInput, type Horizon, type Item, type ItemKind, type ItemPatch, type Motivation, type PatchField, type Priority, type ReferenceInput,
   type StepInput, type TextField, type WorkState, type WorkStore, type WriteOutcome,
 } from '../core';
@@ -176,8 +176,9 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
   };
 
   const patch = (body: ItemPatch, words: string) => void editor.save(body, { toast: `Saved ${words}` });
-  const section = (key: 'dates' | 'next_steps' | 'references', words: string) => async (next: DateInput[] | StepInput[] | ReferenceInput[]) =>
-    problemOf(await editor.save({ [key]: next } as ItemPatch, { toast: `Saved ${words}` }));
+  /** `base`: the list the change started from, when that is not the one shown now. */
+  const section = (key: 'dates' | 'next_steps' | 'references', words: string) => async (next: DateInput[] | StepInput[] | ReferenceInput[], base?: DateInput[] | StepInput[]) =>
+    problemOf(await editor.save({ [key]: next } as ItemPatch, { toast: `Saved ${words}`, ...(base ? { base: { [key]: base } } : {}) }));
 
   const pending = state.pending.some((p) => 'id' in p.write && p.write.id === itemId);
   const unconfirmed = state.unconfirmed.some((u) => 'id' in u.write && u.write.id === itemId);
@@ -187,7 +188,7 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
       : pending ? <StatusIndicator tone="neutral" busy label="Saving…" />
         : offline && dirty ? <StatusIndicator tone="danger" label="Offline · kept on this device" />
           : dirty ? <StatusIndicator tone="neutral" label="Unsaved changes" />
-            : state.save.kind === 'saved' ? <StatusIndicator tone="success" label="Saved" detail={`· ${formatClock(state.save.at, settings.default_tz)}`} />
+            : state.save.kind === 'saved' ? <StatusIndicator tone="success" label="Saved" detail={`· ${formatMoment(state.save.at, settings.default_tz)}`} />
               : null;
 
   const archive = async () => {

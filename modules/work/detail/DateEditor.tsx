@@ -52,25 +52,30 @@ export interface DateEditorProps {
   dates: readonly PlanningDate[];
   today: string;
   settings: Settings;
-  /** Saves the whole list; the Planner validates it. Resolves to field errors, or null when saved. */
-  onSave(next: DateInput[]): Promise<string | null>;
+  /**
+   * Saves the whole list; the Planner validates it. `base` is the list the change started from, when that is not the one
+   * shown now. Resolves to field errors, or null when saved.
+   */
+  onSave(next: DateInput[], base?: DateInput[]): Promise<string | null>;
   disabled?: boolean;
 }
 
 export function DateEditor({ dates, today, settings, onSave, disabled }: DateEditorProps) {
   const id = useId();
-  const [editing, setEditing] = useState<{ index: number | null; draft: Draft } | null>(null);
+  /** The open form. `from`: the dates as shown when it opened on one of them, or since its last save was refused. */
+  const [editing, setEditing] = useState<{ from?: DateInput[]; draft: Draft } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const existing = (): DateInput[] => dates.map((entry) => stripDerived(entry));
 
-  const commit = async (next: DateInput[]) => {
+  const commit = async (next: DateInput[], base?: DateInput[]) => {
     setBusy(true);
     try {
-      const problem = await onSave(next);
+      const problem = await onSave(next, base);
       setError(problem);
       if (!problem) setEditing(null);
+      else if (base) setEditing((current) => current && { ...current, from: existing() });
     } finally {
       setBusy(false);
     }
@@ -80,9 +85,13 @@ export function DateEditor({ dates, today, settings, onSave, disabled }: DateEdi
     if (!editing) return;
     const input = toInput(editing.draft);
     const next = existing();
-    if (editing.index === null) next.push(input);
-    else next[editing.index] = input;
-    void commit(next);
+    // By its ID: another device may have changed the list since the form opened, so a position can mean another date.
+    const at = editing.from ? next.findIndex((entry) => entry.id === input.id) : -1;
+    const before = editing.from?.find((entry) => entry.id === input.id);
+    const changed = before !== undefined && JSON.stringify(before) !== JSON.stringify(next[at]);
+    if (at < 0) next.push(input);
+    else next[at] = input;
+    void commit(next, changed ? editing.from : undefined);
   };
 
   const setDraft = (patch: Partial<Draft>) => setEditing((current) => current && { ...current, draft: { ...current.draft, ...patch } });
@@ -99,7 +108,7 @@ export function DateEditor({ dates, today, settings, onSave, disabled }: DateEdi
     <div className="work-dates">
       {dates.length === 0 && !editing && <p className="work-empty-line">No dates. Nothing is dated unless you add one.</p>}
       <ul className="work-date-list">
-        {dates.map((entry, index) => {
+        {dates.map((entry) => {
           const coarse = COARSE_PRECISIONS.has(entry.precision);
           const state = dateState(entry, today, true);
           // The state is a word as well as a hue: an overdue deadline reads "Overdue · Deadline".
@@ -114,8 +123,8 @@ export function DateEditor({ dates, today, settings, onSave, disabled }: DateEdi
                 <span className="hq-meta">{PRECISION_LABEL[entry.precision]} · {relativeText(entry, today)}{entry.note && ` · ${entry.note}`}</span>
               </span>
               <span className="work-date-actions">
-                <Button size="sm" variant="ghost" disabled={disabled || busy} onClick={() => { setError(null); setEditing({ index, draft: toDraft(entry, today, settings) }); }}>Edit</Button>
-                <Button size="sm" variant="ghost" disabled={disabled || busy} onClick={() => void commit(existing().filter((_, i) => i !== index))}>Remove</Button>
+                <Button size="sm" variant="ghost" disabled={disabled || busy} onClick={() => { setError(null); setEditing({ from: existing(), draft: toDraft(entry, today, settings) }); }}>Edit</Button>
+                <Button size="sm" variant="ghost" disabled={disabled || busy} onClick={() => void commit(existing().filter((other) => other.id !== entry.id))}>Remove</Button>
               </span>
             </li>
           );
@@ -123,7 +132,7 @@ export function DateEditor({ dates, today, settings, onSave, disabled }: DateEdi
       </ul>
       {editing && draft ? (
         <fieldset className="work-date-form" {...(error ? { 'aria-describedby': `${id}-error` } : {})}>
-          <legend>{editing.index === null ? 'Add a date' : 'Edit date'}</legend>
+          <legend>{editing.from ? 'Edit date' : 'Add a date'}</legend>
           <label className="work-field">
             <span className="work-field-label">Kind</span>
             <select className="work-input" value={draft.kind} onChange={(event) => setDraft({ kind: event.target.value as DateKind })}>
@@ -178,7 +187,7 @@ export function DateEditor({ dates, today, settings, onSave, disabled }: DateEdi
           </span>
         </fieldset>
       ) : (
-        <Button size="sm" variant="ghost" disabled={disabled || dates.length >= LIMITS.dates} onClick={() => { setError(null); setEditing({ index: null, draft: toDraft(null, today, settings) }); }}>
+        <Button size="sm" variant="ghost" disabled={disabled || dates.length >= LIMITS.dates} onClick={() => { setError(null); setEditing({ draft: toDraft(null, today, settings) }); }}>
           + Add a date
         </Button>
       )}

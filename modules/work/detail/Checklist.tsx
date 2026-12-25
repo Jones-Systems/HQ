@@ -5,8 +5,11 @@ import { Present, useExiting, useMounted } from './exiting';
 
 export interface ChecklistProps {
   steps: readonly NextStep[];
-  /** Saves the whole list; resolves to an error message, or null when saved. */
-  onSave(next: StepInput[]): Promise<string | null>;
+  /**
+   * Saves the whole list. `base` is the list the change started from, when that is not the one shown now. Resolves to an
+   * error message, or null when saved.
+   */
+  onSave(next: StepInput[], base?: StepInput[]): Promise<string | null>;
   disabled?: boolean;
 }
 
@@ -21,7 +24,8 @@ const REMOVE = <svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17" /></svg>;
  */
 export function Checklist({ steps, onSave, disabled }: ChecklistProps) {
   const id = useId();
-  const [texts, setTexts] = useState<Record<string, string>>({});
+  /** Step text being typed, with the list as it was when that began. */
+  const [texts, setTexts] = useState<Record<string, { text: string; from: StepInput[] }>>({});
   const [adding, setAdding] = useState('');
   const [error, setError] = useState<string | null>(null);
   const focusStep = useRef<string | null>(null);
@@ -45,7 +49,7 @@ export function Checklist({ steps, onSave, disabled }: ChecklistProps) {
   }, [done, steps.length]);
 
   const current = (): StepInput[] => steps.map((step) => ({ id: step.id, text: step.text, done: step.done }));
-  const save = async (next: StepInput[]) => setError(await onSave(next));
+  const save = async (next: StepInput[], base?: StepInput[]) => setError(await onSave(next, base));
 
   const move = (index: number, delta: -1 | 1) => {
     const target = index + delta;
@@ -57,12 +61,16 @@ export function Checklist({ steps, onSave, disabled }: ChecklistProps) {
     void save(next);
   };
 
-  const commitText = (index: number, stepId: string) => {
-    const text = texts[stepId];
-    if (text === undefined) return;
+  const commitText = (stepId: string) => {
+    const typed = texts[stepId];
+    if (!typed) return;
     setTexts(({ [stepId]: _dropped, ...rest }) => rest);
-    if (text === steps[index]!.text) return;
-    void save(current().map((step, i) => (i === index ? { ...step, text } : step)));
+    const { text, from } = typed;
+    const [before, now] = [from, current()].map((list) => list.find((step) => step.id === stepId));
+    if (text === (now ?? before)?.text) return;
+    const next = now ? current().map((step) => (step.id === stepId ? { ...step, text } : step)) : [...current(), { ...before, text }];
+    // Another device changed or removed this step meanwhile: the user chooses.
+    void save(next, before?.text === now?.text ? undefined : from);
   };
 
   const onRowKey = (index: number) => (event: KeyboardEvent<HTMLElement>) => {
@@ -105,12 +113,12 @@ export function Checklist({ steps, onSave, disabled }: ChecklistProps) {
               <input
                 className="work-input work-step-text"
                 aria-label={`Step ${index + 1}`}
-                value={texts[step.id] ?? step.text}
+                value={texts[step.id]?.text ?? step.text}
                 maxLength={LIMITS.stepText}
                 disabled={disabled}
-                onChange={(event) => setTexts((all) => ({ ...all, [step.id]: event.target.value }))}
-                onBlur={() => commitText(index, step.id)}
-                onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitText(index, step.id); } }}
+                onChange={(event) => { const text = event.target.value; setTexts((all) => ({ ...all, [step.id]: { from: all[step.id]?.from ?? current(), text } })); }}
+                onBlur={() => commitText(step.id)}
+                onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitText(step.id); } }}
               />
               <span className="work-step-actions">
                 <IconButton size="sm" label="Move step up" icon={UP} disabled={disabled || index === 0} onClick={() => move(index, -1)} />
