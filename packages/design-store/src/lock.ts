@@ -1,4 +1,7 @@
+import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { randomId, readOrNull, unlinkIfPresent } from './durable.ts';
 import { StoreError } from './errors.ts';
 import { errorCode, type StoreFs } from './fs.ts';
@@ -14,6 +17,8 @@ export interface LockOptions {
   readonly lockPath: string;
   readonly pid: number;
   readonly isProcessAlive: (pid: number) => boolean;
+  /** Names the current start of the computer, or null when it can't be told. */
+  readonly bootId: () => Promise<string | null>;
 }
 
 export function defaultIsProcessAlive(pid: number): boolean {
@@ -25,38 +30,81 @@ export function defaultIsProcessAlive(pid: number): boolean {
   }
 }
 
+/** A name for a start of the computer, or null for anything that cannot be one. */
+const bootName = (value: unknown): string | null => (typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : null);
+
+/** The system's own name for this start of the computer. Unlike a time, no change of the clock affects it. */
+export async function defaultBootId(): Promise<string | null> {
+  try {
+    const text = process.platform === 'linux' ? await readFile('/proc/sys/kernel/random/boot_id', 'utf8')
+      : process.platform === 'darwin' ? (await promisify(execFile)('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], { timeout: 5_000 })).stdout : '';
+    return bootName(text.trim());
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Single-writer lock. The lock file is written completely under a temp name and then hard-linked
- * into place, so it is either absent or whole. A lock whose process is gone is reclaimed.
- * Returns the release function.
+ * into place, so it is either absent or whole. Returns the release function.
+ *
+ * A lock whose process is certainly gone is taken over; in any doubt it stays. Its one successor is
+ * the process that links its own lock under a name made from the gone one's nonce. Only that process
+ * may replace the lock file, which is never removed meanwhile, and it has a successor in the same way
+ * if it stops halfway. So whoever is overtaken finds that it does not come last, and gives up.
  */
 export async function acquireLock(options: LockOptions): Promise<() => Promise<void>> {
   const nonce = randomId();
-  const body = canonicalBytes({ format: LOCK_FORMAT, pid: options.pid, nonce });
+  const boot = bootName(await options.bootId());
   const { fs, lockPath } = options;
   const temp = join(options.root, `${TEMP_PREFIX}lock-${nonce}`);
-  await fs.writeNew(temp, body);
+  const successorPath = (holder: Holder) => join(options.root, `${TEMP_PREFIX}lock-after-${holder.nonce}`);
+  let claimed: string | null = null;
+  await fs.writeNew(temp, canonicalBytes({ format: LOCK_FORMAT, pid: options.pid, nonce, boot }));
   heldInProcess.add(nonce);
   try {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        await fs.link(temp, lockPath);
-        await fs.unlink(temp);
+    await fs.fsyncFile(temp);
+    for (;;) {
+      const holders = await line();
+      const last = holders.at(-1);
+      if (last?.nonce === nonce) {
+        if (claimed) await fs.rename(temp, lockPath);
+        else await fs.unlink(temp);
+        for (const gone of holders.slice(0, -1)) await unlinkIfPresent(fs, successorPath(gone));
         return release;
+      }
+      if (last && (claimed || isLive(last))) throw new StoreError('locked', 'Another writer holds the store lock', { pid: last.pid });
+      const path = last ? successorPath(last) : lockPath;
+      try {
+        await fs.link(temp, path);
+        if (last) claimed = path;
       } catch (error) {
-        if (errorCode(error) !== 'EEXIST' || attempt > 0) throw error;
-        const holder = parseLock(await readOrNull(fs, lockPath));
-        const live = holder !== null && (holder.pid === options.pid ? heldInProcess.has(holder.nonce) : options.isProcessAlive(holder.pid));
-        if (live) throw new StoreError('locked', 'Another writer holds the store lock', { pid: holder.pid });
-        if (holder === null) throw new StoreError('locked', 'The store lock file is unreadable; refusing to reclaim it');
-        await unlinkIfPresent(fs, lockPath);
+        // Another process was faster. It is in the line now.
+        if (errorCode(error) !== 'EEXIST') throw error;
       }
     }
-    throw new StoreError('locked', 'Could not acquire the store lock');
   } catch (error) {
     heldInProcess.delete(nonce);
-    await unlinkIfPresent(fs, temp).catch(() => false);
+    for (const path of [temp, claimed]) if (path) await unlinkIfPresent(fs, path).catch(() => false);
     throw error;
+  }
+
+  /** The lock's holder and those who took over from it, each from the one before. The last one holds it. */
+  async function line(): Promise<Holder[]> {
+    const holders: Holder[] = [];
+    for (let path = lockPath; ; path = successorPath(holders.at(-1)!)) {
+      const bytes = await readOrNull(fs, path);
+      if (!bytes) return holders;
+      const holder = parseLock(bytes);
+      if (!holder) throw new StoreError('locked', 'The store lock file is unreadable; refusing to reclaim it');
+      holders.push(holder);
+    }
+  }
+
+  function isLive(holder: Holder): boolean {
+    if (holder.pid === options.pid) return heldInProcess.has(holder.nonce);
+    // After a power cut or a forced restart the lock stays, and another process often gets the same number.
+    return options.isProcessAlive(holder.pid) && !(boot !== null && holder.boot !== null && holder.boot !== boot);
   }
 
   async function release(): Promise<void> {
@@ -69,14 +117,21 @@ export async function acquireLock(options: LockOptions): Promise<() => Promise<v
   }
 }
 
-function parseLock(bytes: Uint8Array | null): { pid: number; nonce: string } | null {
+interface Holder {
+  readonly pid: number;
+  readonly nonce: string;
+  readonly boot: string | null;
+}
+
+function parseLock(bytes: Uint8Array | null): Holder | null {
   if (!bytes) return null;
   try {
     const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
     if (typeof value !== 'object' || value === null) return null;
     const record = value as Record<string, unknown>;
-    if (record.format !== LOCK_FORMAT || !Number.isSafeInteger(record.pid) || typeof record.nonce !== 'string') return null;
-    return { pid: record.pid as number, nonce: record.nonce };
+    if (record.format !== LOCK_FORMAT || !Number.isSafeInteger(record.pid) || typeof record.nonce !== 'string' || !/^[\w-]{1,64}$/.test(record.nonce)) return null;
+    // Versions before this one did not write `boot`.
+    return { pid: record.pid as number, nonce: record.nonce, boot: bootName(record.boot) };
   } catch {
     return null;
   }

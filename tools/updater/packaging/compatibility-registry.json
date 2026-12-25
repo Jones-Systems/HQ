@@ -73,7 +73,7 @@
         "modules/design/app/compose/review-close.ts",
         "modules/design/requests/src/store.ts"
       ],
-      "sha256": "c45ef59fbea70088c20065f02a96889e2e286eebe65c2e5c5d29425907590d85"
+      "sha256": "75f255add13690b8ac1877af68037b63c1ddd636e9672263c13be1acb89b2304"
     },
     {
       "id": "jones-profiles-credentials",
@@ -81,7 +81,7 @@
         "apps/desktop/electron/jones-code",
         "packages/contracts/src/jones-code.ts"
       ],
-      "sha256": "add79ca7ce0e36626f0bfc1a58f72cf50bd4bcadcbcfd6e4123b5cafa67397dc"
+      "sha256": "024b488cc498a223fa42d221ba57d5ed4a480c1e334442d2e123c7bd2c531a9e"
     },
     {
       "id": "service-config",
