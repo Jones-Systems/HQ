@@ -187,7 +187,7 @@ if (ownsInstance) app.whenReady().then(async () => {
     if (route.startsWith('jonesCode.')) return jones.call(route, params);
     if (route.startsWith('catalog.') || route.startsWith('studio.')) {
       if (!await design.ready() || !authorized(event)) return { ok: false, kind: 'unavailable' };
-      return route.startsWith('studio.') ? screenFolders.call(route, params) : catalog.call(route, params);
+      return route.startsWith('studio.') ? screenFolders.call(route, params) : sources.folder(route, params);
     }
     return design.call(route, params);
   });

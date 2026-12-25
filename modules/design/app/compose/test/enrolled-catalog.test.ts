@@ -12,7 +12,7 @@ import { createBridgedDiscovery, createEnrolledDiscovery } from '../bridged-disc
 import { withDiscoveryAutoRefresh } from '../discovery-auto-refresh.ts';
 import type { InteractiveCatalogItem } from '../runtime-ports.ts';
 
-type Item = InteractiveCatalogItem & { generation?: number; lastSuccessAt?: string };
+type Item = InteractiveCatalogItem & { generation?: number; lastSuccessAt?: string; publishedAt?: string };
 
 async function item(kind: 'gallery-index' | 'jones-project', root = 'root'): Promise<Item> {
   const entry = await fixtureEntry(hostId(kind === 'gallery-index' ? 'gallery:demo' : 'jones:demo'), {
@@ -76,6 +76,56 @@ function sources(list: () => Promise<readonly Item[]>) {
     change() { for (const listener of listeners) listener(); },
   };
 }
+
+it('shows how old a gallery is, not when HQ last checked it, and renews the check date without disturbing rows', async (t) => {
+  const { state, transport } = desktop(await fixturePreview('folder image'));
+  const minutesAgo = (count: number) => new Date(Date.now() - count * 60_000).toISOString();
+  const gallery = { ...await item('gallery-index'), generation: 3, publishedAt: minutesAgo(63 * 24 * 60) };
+  const undated: Item = { ...await item('gallery-index', 'undated'), generation: 1 };
+  undated.entry = { ...undated.entry, hostId: hostId('gallery:undated') };
+  undated.entry = { ...undated.entry, sourceProjectId: (await fixtureEntry(undated.entry.hostId, { root: 'undated', name: 'Shared title', path: 'pages/app' })).sourceProjectId };
+  const jones = { ...await item('jones-project'), lastSuccessAt: minutesAgo(2) };
+  let checkedAt = minutesAgo(14), fail = false;
+  const confirmations = new Set<() => void>();
+  const env = await createEnrolledDiscovery({
+    ...sources(async () => {
+      if (fail) throw new Error('offline');
+      return [{ ...gallery, lastSuccessAt: checkedAt }, { ...undated, lastSuccessAt: checkedAt }, jones];
+    }),
+    subscribeConfirmed(listener) { confirmations.add(listener); return () => { confirmations.delete(listener); }; },
+  }, transport);
+  t.after(() => env.service.dispose());
+  await env.readPort.load();
+  await env.chooseRoot();
+  const row = (id: string) => env.readPort.current().find(entry => entry.sourceProjectId === id)!;
+  const labels = () => Object.fromEntries(buildCatalogView(env.service.getState(), { now: Date.now(), adapterLabels: env.adapterLabels })
+    .rows.map(entry => [entry.hostId, `${entry.status}, ${entry.updatedLabel}`]));
+  assert.equal(labels()[gallery.entry.hostId], 'fresh, published 63 d ago');
+  assert.equal(labels()[undated.entry.hostId], 'fresh, checked 14 min ago');
+  assert.equal(labels()[jones.entry.hostId], 'fresh, updated 2 min ago');
+  assert.deepEqual([row(gallery.entry.sourceProjectId).publishedAt, row(undated.entry.sourceProjectId).publishedAt, row(jones.entry.sourceProjectId).publishedAt],
+    [gallery.publishedAt, null, undefined]);
+
+  const folder = env.readPort.current().find(entry => entry.hostId === LOCAL_HOST_ID)!;
+  await env.readPort.readPreview!(folder, new AbortController().signal);
+  const counts: number[] = [];
+  const stop = env.readPort.subscribe(() => counts.push(env.readPort.current().length));
+  const confirm = async () => { for (const listener of confirmations) listener(); await new Promise<void>(resolve => setTimeout(resolve, 20)); };
+  checkedAt = minutesAgo(0);
+  await confirm();
+  assert.equal(row(gallery.entry.sourceProjectId).freshness.lastSuccessAt, checkedAt);
+  assert.equal(labels()[gallery.entry.hostId], 'fresh, published 63 d ago');
+  fail = true;
+  await confirm();
+  assert.equal(env.readPort.status().enrolled, 'ready', 'a failed renewal keeps the rows it already had');
+  assert.ok(counts.length > 0 && counts.every(count => count === 4), 'no row disappears while dates are renewed');
+  const current = env.readPort.current().find(entry => entry.hostId === LOCAL_HOST_ID)!;
+  await env.readPort.readPreview!(current, new AbortController().signal);
+  assert.equal(state.scans, 1, 'renewing dates never scans the folder');
+  stop();
+  env.stopEnrollment();
+  assert.equal(confirmations.size, 0);
+});
 
 it('shares verified, read-only Gallery and Jones identities across both views without scanning on render', async (t) => {
   const { state, transport } = desktop();

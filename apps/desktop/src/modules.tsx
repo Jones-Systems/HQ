@@ -17,11 +17,21 @@ const jonesTransport = window.hqServices?.jonesCode;
 const jonesConnection = createJonesConnection(jonesTransport);
 void jonesConnection.refresh();
 window.addEventListener('hq-sources-changed', () => { void jonesConnection.refresh(); });
-// Re-reads due enrolled sources through the registry's own refresh route; a no-op without the native bridge.
-const sourceAutoRefresh = createSourceAutoRefresh({ sources: window.hqServices?.sources, onChanged: () => window.dispatchEvent(new Event('hq-sources-changed')) });
+// Both loops use the registry's own routes and do nothing without the native bridge. See docs/engineering-specs/gallery-sources.md.
+const announce = (name: 'hq-sources-changed' | 'hq-sources-confirmed') => () => { window.dispatchEvent(new Event(name)); };
+const sourceAutoRefresh = createSourceAutoRefresh({
+  sources: window.hqServices?.sources, kinds: ['local', 'jones'], onChanged: announce('hq-sources-changed'),
+});
+const galleryChecks = createSourceAutoRefresh({
+  sources: window.hqServices?.sources, kinds: ['gallery'], route: 'check', paused: () => document.hidden,
+  onChanged: announce('hq-sources-changed'), onConfirmed: announce('hq-sources-confirmed'),
+});
 sourceAutoRefresh.start();
-// Development only: a hot-reloaded copy of this module arms its own scheduler, so stop this one first.
-import.meta.hot?.dispose(() => sourceAutoRefresh.stop());
+galleryChecks.start();
+document.addEventListener('visibilitychange', galleryChecks.wake);
+for (const event of ['focus', 'online']) window.addEventListener(event, galleryChecks.wake);
+// Development only: a hot-reloaded copy of this module arms its own schedulers, so stop these first.
+import.meta.hot?.dispose(() => { sourceAutoRefresh.stop(); galleryChecks.stop(); });
 export const { designDomain, designReferenceReads } = createDesignComposition({
   ...(jonesTransport ? { handoff: {
     call: jonesTransport.call.bind(jonesTransport), copy: (text: string) => navigator.clipboard.writeText(text),
@@ -36,6 +46,10 @@ export const { designDomain, designReferenceReads } = createDesignComposition({
     subscribe(listener) {
       window.addEventListener('hq-sources-changed', listener);
       return () => window.removeEventListener('hq-sources-changed', listener);
+    },
+    subscribeConfirmed(listener) {
+      window.addEventListener('hq-sources-confirmed', listener);
+      return () => window.removeEventListener('hq-sources-confirmed', listener);
     },
   },
 }, { projectFirst: true });

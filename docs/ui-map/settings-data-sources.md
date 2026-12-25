@@ -32,7 +32,7 @@ Purpose: the Settings page itself (header, grouped category navigation, content 
 | Overview | One row per source (Social, Work, Local Wiki, Project sources, Jones requests) with a status chip, one line of detail and **Manage**, which opens the category (and row) that fixes it. **Recheck all** checks Social, Work and Local Wiki in turn and refreshes project status. | The attention count depends on available results. Interrupted and failed reads have separate notices. The App group also shows [Getting started](getting-started.md) progress and Show or Hide. |
 | Social & Work | A row per service: Check connection (one read-only request) and Change address (disclosure with the new base URL). | No address: "Sample data · not set up". Rejected saved address: warning bar. Invalid input is flagged before saving and leaves configuration unchanged. A rejected save warns that the service is unavailable this session. Reload HQ after saving a new address. Without the native bridge: panel notice and every action unavailable with the reason. |
 | Local Wiki | Setup guide while nothing is set up (import a profile, choose the repository, save); then a row per repository (BusinessLessons, App Development) with Reindex, Change repository… and Remove… (inline confirmation). Heading actions: Import source profile…, Recheck. | While indexing, the status is read every 2 seconds until nothing is indexing, Settings closes, or 2 minutes pass; then "Still indexing · not updating" with Check. A finished run toasts "<name> reindexed". A failed first load offers Try again. A later failure can retain last known repositories with an out-of-date warning. |
-| Projects & Jones | **Project sources:** local projects folder, gallery enrollment (stacked Gallery label / Gallery base URL fields), enrolled rows with Refresh and Remove…. **Jones change requests:** connection (Authorize in browser…, Save a connection…), saved environment, projects and threads, destinations. | Jones actions name what is missing first ("Save a Jones connection first.", "Authorize in your browser first."). The catalog and Jones connection each keep their last result and offer separate retries. Check status can re-read an authorizing or unavailable connection. |
+| Projects & Jones | **Project sources:** local projects folder, gallery enrollment (stacked Gallery label / Gallery base URL fields), enrolled rows with Refresh and Remove…. Gallery rows show the publish date apart from the last check. **Jones change requests:** connection (Authorize in browser…, Save a connection…), saved environment, projects and threads, destinations. | Jones actions name what is missing first ("Save a Jones connection first.", "Authorize in your browser first."). The catalog and Jones connection each keep their last result and offer separate retries. Check status can re-read an authorizing or unavailable connection. |
 
 ### One local catalog, separate sources
 
@@ -42,11 +42,13 @@ Purpose: the Settings page itself (header, grouped category navigation, content 
 existing root. Design skips an unchanged selection. The
 [Settings enrollment path](../../apps/desktop/electron/sources/host.ts) can still enroll or refresh it.
 Removing the local enrollment also forgets the root if it still matches. Check the source state
-afterward. A folder label alone does not establish a new selection or a fresh scan.
+afterward. A completed Design scan also updates the Settings source, so the folder is
+not scanned twice. A folder label alone does not establish a new selection or a fresh scan.
 
 Gallery and Jones enrollment make [catalog snapshots](surfaces-design.md#design-enrolled-project-catalog)
-available to Projects and Discovery. Refresh the enrollment here to request
-new source data. Discovery can reread what is already stored. A retained row
+available to Projects and Discovery. HQ [checks galleries for changes](../engineering-specs/gallery-sources.md)
+while it is on screen. Refresh an enrollment here to read it now.
+Discovery can reread what is already stored. A retained row
 does not establish that the site can be opened. Pairing a [capture destination](surfaces-design.md#design-capture-destination)
 is a separate choice in Interactive project.
 

@@ -95,7 +95,9 @@ export const projectSourceKind = (kind: CatalogSourceStatus['kind']) => SOURCE_K
 
 export function projectSourceDetail(source: CatalogSourceStatus): string {
   const last = source.lastSuccessAt && new Date(source.lastSuccessAt);
-  const when = last && Number.isFinite(last.getTime()) ? ` Last read ${last.toLocaleString()}.` : '';
+  const gallery = source.kind === 'gallery';
+  const published = !gallery ? '' : source.publishedAt ? ` Published ${new Date(source.publishedAt).toLocaleString()}.` : ' Publish date unknown.';
+  const when = last && Number.isFinite(last.getTime()) ? `${published} Last ${gallery ? 'checked' : 'read'} ${last.toLocaleString()}.` : '';
   switch (source.state) {
     case 'ready': return `Catalog available in Design → Projects.${when}`;
     case 'partial': return `Only part of the catalog loaded. Refresh to check again.${when}`;

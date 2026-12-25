@@ -15,6 +15,8 @@ export interface InteractiveCatalogItem extends SourceCatalogItem {
 export interface InteractiveCatalogPort {
   list(): Promise<readonly InteractiveCatalogItem[]>;
   subscribe?(listener: () => void): () => void;
+  /** The sources were checked and nothing changed. Readers may list again to renew their dates. */
+  subscribeConfirmed?(listener: () => void): () => void;
   validate?(item: InteractiveCatalogItem): Promise<void>;
 }
 

@@ -41,6 +41,7 @@ export function EnrolledSourceDetails({ entry, controller, surface, onClose, onP
     ? snapshot.registry.projects.find(saved => saved.id === catalogProject(item).id) : undefined;
   const cover = project && snapshot?.summaries.get(project.id)?.cover;
   const updated = entry.freshness.lastSuccessAt;
+  const published = entry.publishedAt;
   const source = entry.sourceKind ? ENROLLED_LABELS[entry.sourceKind].label : null;
   const local = entry.hostId === LOCAL_HOST_ID;
   const blocked = preview.destinationEditing ? 'Apply or cancel the capture destination change first.'
@@ -91,7 +92,9 @@ export function EnrolledSourceDetails({ entry, controller, surface, onClose, onP
       </figure>}
       <div>
         <span className="hqe-freshness">{states[entry.freshness.status]}</span>
-        {updated && <> · <time dateTime={updated}>{new Date(updated).toLocaleString()}</time></>}
+        {published !== undefined && <> · {published
+          ? <>Published <time dateTime={published}>{new Date(published).toLocaleString()}</time></> : 'Publish date unknown'}</>}
+        {updated && <> · {published !== undefined && 'Checked '}<time dateTime={updated}>{new Date(updated).toLocaleString()}</time></>}
         <p>{entry.relativePath}{entry.revision && <> · <code>{entry.revision}</code></>}</p>
         {available && destination && !blocked && <p>{item.project ? <>Captures go to <strong>{item.project.name}</strong>.</>
           : pairable ? 'Capture screens directly or pair with a saved project.' : 'New captures stay with this source.'}</p>}

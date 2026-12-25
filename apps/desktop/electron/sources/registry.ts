@@ -72,7 +72,7 @@ export function mergeSnapshot(source: Source, snapshot: CatalogSnapshot): Catalo
 }
 
 export function withoutInventory(source: Source, detail?: string): Source {
-  const { snapshot, ...identity } = source;
+  const { snapshot, publishedAt, ...identity } = source;
   return { ...identity, state: 'unavailable', lastSuccessAt: null, detail };
 }
 

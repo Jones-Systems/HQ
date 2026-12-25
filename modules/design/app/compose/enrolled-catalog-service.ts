@@ -20,7 +20,7 @@ interface LocalBridge {
 /** One file no longer matches the scan, but the folder is still authorized. */
 export class PreviewFileConflict extends Error {}
 
-type Registry = InteractiveCatalogPort & { subscribe?(listener: () => void): () => void };
+type Registry = InteractiveCatalogPort;
 
 /**
  * Only the local adapter participates in DiscoveryService's refresh, preview and persistence pipeline.
@@ -170,9 +170,9 @@ export function composeEnrolledCatalog({ call, cache, clock, createAdapter, read
   let listing: AbortController | undefined;
   let selection = 0;
   let stopped = false;
-  let unsubscribe: (() => void) | undefined;
+  const unsubscribe: (() => void)[] = [];
   let pending: Promise<void>;
-  const { readPort, publish } = createProjectedCatalogReadPort(readRegistry, () => pending,
+  const { readPort, publish } = createProjectedCatalogReadPort(() => readRegistry(), () => pending,
     (ref, signal) => service.readScanPreview(readPreview, ref, signal));
   const emit = () => publish(service.getState(), listed.status, localUnavailable,
     stopped || localUnavailable ? undefined : service.readableRoot);
@@ -186,7 +186,7 @@ export function composeEnrolledCatalog({ call, cache, clock, createAdapter, read
     listing?.abort();
     listing = undefined;
     selection++;
-    unsubscribe?.();
+    for (const release of unsubscribe) release();
     emit();
   }
 
@@ -233,7 +233,7 @@ export function composeEnrolledCatalog({ call, cache, clock, createAdapter, read
     }
   }
 
-  async function readRegistry() {
+  async function readRegistry(keepOnFailure = false) {
     listing?.abort();
     const request = new AbortController();
     listing = request;
@@ -256,7 +256,7 @@ export function composeEnrolledCatalog({ call, cache, clock, createAdapter, read
       generations = result.generations;
       listed = result.snapshot;
     } catch {
-      if (request !== listing) return;
+      if (request !== listing || keepOnFailure) return;
       listed = { ...PENDING_CATALOG, status: 'unavailable' };
     } finally {
       clock.clearTimeout(timeout);
@@ -327,7 +327,13 @@ export function composeEnrolledCatalog({ call, cache, clock, createAdapter, read
     service.update(listed);
     void reload();
   }
-  try { unsubscribe = registry.subscribe?.(changed); } catch { /* Manual refresh still works. */ }
+  // Nothing changed, so keep every row and folder preview in place while the dates are read again.
+  function confirmed() { if (!stopped && !listing) void readRegistry(true); }
+  function watch(start: () => (() => void) | undefined) {
+    try { const release = start(); if (release) unsubscribe.push(release); } catch { /* Manual refresh still works. */ }
+  }
+  watch(() => registry.subscribe?.(changed));
+  watch(() => registry.subscribeConfirmed?.(confirmed));
   void service.open();
   void reload();
   return {

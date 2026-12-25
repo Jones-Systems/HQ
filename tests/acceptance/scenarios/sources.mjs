@@ -112,6 +112,9 @@ export async function localFolderScenario(context) {
   // withdraw its source with the same Design view and document still alive.
   await refreshFolders();
   assert.deepEqual(await displayedCard(), displayedPreview);
+  // One Design scan also renews the source that Settings lists, so the folder is not read twice.
+  const rescanned = await context.until(async () => (await ui.readSources('status')).find(source =>
+    source.sourceId === ready.sourceId && source.state === 'ready' && source.generation > ready.generation), 'Design scan renews the Settings source');
   await context.capture('local-folder-reloaded');
   const renderer = await ui.evaluate('performance.timeOrigin');
   await fixture.makeUnavailable();
@@ -123,7 +126,7 @@ export async function localFolderScenario(context) {
   await ui.sources();
   await activate(`${SOURCE_SECTION} button`, 'Refresh Local projects');
   const stale = await ui.sourceRow('Local projects', 'stale');
-  assert.equal(stale.lastSuccessAt, ready.lastSuccessAt);
+  assert.equal(stale.lastSuccessAt, rescanned.lastSuccessAt);
   assert.deepEqual((await ui.readSources('list')).filter(item => item.entry.rootId === fixture.rootId).map(item => item.entry), entries);
   await showFolders();
   await checkCards(false);
