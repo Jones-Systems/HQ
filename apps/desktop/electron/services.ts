@@ -1,6 +1,6 @@
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import type { ServiceResponse, SocialServiceRoute, WorkServiceRoute, WorkMutationCall } from '@hq/contracts/services';
+import type { ServiceDomain, ServiceResponse, SocialServiceRoute, WorkServiceRoute, WorkMutationCall } from '@hq/contracts/services';
 import type { ServiceConfig } from './service-config.js';
 
 export const CHANNELS = Object.freeze({ social: 'hq:svc:social', work: 'hq:svc:work', workLocal: 'hq:svc:work-local', design: 'hq:svc:design', config: 'hq:svc:config', wiki: 'hq:svc:wiki' });
@@ -155,6 +155,10 @@ export const sendHttp: Transport = (url, call) => new Promise<ServiceResponse>(r
   req.end(call.body);
   } catch { fail(); }
 }).catch(() => unavailable());
+/** The address in use, or null for a request stamped with the `binding` of another one: that request must not be sent. */
+export function boundAddress(config: Pick<ServiceConfig, 'get' | 'status'>, domain: ServiceDomain, binding: unknown): URL | null {
+  return binding === undefined || binding === config.status(domain).binding ? config.get(domain) : null;
+}
 export function createServices(config: ServiceConfig, transport: Transport = sendHttp) {
   const tokens = new Map<string, string>();
   async function socialRequest(base: URL, encoded: Encoded, csrf?: string): Promise<ServiceResponse> {
@@ -169,16 +173,16 @@ export function createServices(config: ServiceConfig, transport: Transport = sen
     return response;
   }
   return {
-    async work(route: unknown, params: unknown): Promise<ServiceResponse> {
+    async work(route: unknown, params: unknown, binding?: unknown): Promise<ServiceResponse> {
       try {
-        const encoded = encodeWork(route, params), base = config.get('work');
+        const encoded = encodeWork(route, params), base = boundAddress(config, 'work', binding);
         if (!encoded || !base) return unavailable();
         return await transport(new URL(encoded.path, base), { ...encoded, headers: { Accept: 'application/json', ...(encoded.body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Planning-Request': '1', ...(encoded.requestId ? { 'X-Request-Id': encoded.requestId } : {}) }) } }).catch((): ServiceResponse => ({ ok: false, kind: encoded.loss }));
       } catch { return unavailable(); }
     },
-    async social(route: unknown, params: unknown): Promise<ServiceResponse> {
+    async social(route: unknown, params: unknown, binding?: unknown): Promise<ServiceResponse> {
       let encoded: Encoded | null, base: URL | null;
-      try { encoded = encodeSocial(route, params); base = config.get('social'); } catch { return unavailable(); }
+      try { encoded = encodeSocial(route, params); base = boundAddress(config, 'social', binding); } catch { return unavailable(); }
       if (!encoded || !base) return unavailable();
       if (encoded.body !== undefined && !tokens.has(base.origin)) {
         await socialRequest(base, workspaceRead());

@@ -822,7 +822,7 @@ describe('two windows on one file', () => {
         },
       } };
     };
-    return { window, document: () => stored as { typed?: { text: string }[]; queued: unknown[] } };
+    return { window, document: () => stored as { typed?: { text: string }[]; queued: unknown[]; drafts: unknown[] } };
   }
   async function twoWindows() {
     const file = shared();
@@ -856,6 +856,31 @@ describe('two windows on one file', () => {
     const [shown] = next.typed.list();
     next.discardText(id, 'notes');
     expect([shown!.text, next.typed.list()[0]!.text].sort()).toEqual(['from one, longer', 'from two again']);
+  });
+
+  it('keeps refusing while the drafts of two windows cannot be stored together, and never replaces the other one', async () => {
+    const file = shared();
+    const [first, second] = [file.window(), file.window()].map(({ persistence }) => {
+      const port = createFixturePlanner().port;
+      registerWorkDurability(port, persistence);
+      return durableDrafts(port)!;
+    });
+    await Promise.all([first!.claim(), second!.claim()]);
+    const draft = (title: string) => ({ id: 'hq-draft-1', fields: { title }, createdAt: '2026-11-12T14:00:00.000Z' });
+    first!.save([draft('from one')]);
+    await first!.settle();
+    for (const title of ['from two', 'from two, longer', 'from two, again']) {
+      second!.save([draft(title)]);
+      await second!.settle();
+      expect(second!.status()).toBe('failed');
+      expect(file.document().drafts).toEqual([draft('from one')]);
+    }
+    // Once the other window's draft is gone, this window's is kept.
+    first!.save([]);
+    await first!.settle();
+    await second!.settle();
+    expect(second!.status()).toBe('ok');
+    expect(file.document().drafts).toEqual([draft('from two, again')]);
   });
 
   it('says so, for as long as it is true, when a change could not be kept, and keeps trying', async () => {

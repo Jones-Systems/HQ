@@ -7,7 +7,7 @@ import { createSaveDialog } from './save-dialog';
 import { createWorkExport, readExport, WORK_EXPORT_CAP } from './work-export';
 const owned: string[] = [];
 afterEach(async () => { for (const path of owned.splice(0)) await rm(path, { recursive: true, force: true }); });
-const config = { get: () => new URL('http://127.0.0.1:12345') };
+const config = { get: () => new URL('http://127.0.0.1:12345'), status: () => ({ configured: true, policy: 'ok' as const, transport: 'loopback-http' as const }) };
 it('native dialog stub writes unmodified bytes by temp + rename and returns no path', async () => {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'hq-work-export-')); owned.push(root);
   const destination = join(root, 'chosen.json'), bytes = new Uint8Array([0xef, 0xbb, 0xbf, 123, 32, 125, 13, 10, 0, 255]);
