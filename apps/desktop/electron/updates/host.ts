@@ -142,9 +142,12 @@ export function createUpdateHost(options: UpdateHostOptions) {
     return result(code);
   }
   function saved(): SavedState { return { schemaVersion: 1, preferences, lastCheckedAt, candidate, prepared, scheduled: accepted !== null && accepted.candidateId === prepared?.candidateId }; }
-  function persist(): Promise<void> {
-    const state = saved();
-    const next = persistence.then(() => storage!.write(state));
+  /** Writes one at a time, each with what is true by then. New `settings` count once they are written. */
+  function persist(settings?: UpdatePreferences): Promise<void> {
+    const next = persistence.then(async () => {
+      await storage!.write({ ...saved(), ...(settings ? { preferences: settings } : {}) });
+      preferences = settings ?? preferences;
+    });
     persistence = next.catch(() => {});
     return next;
   }
@@ -250,11 +253,8 @@ export function createUpdateHost(options: UpdateHostOptions) {
     }
     if (unfinished || uncertain) return result('recovery-required');
     if (route === 'preferences') {
-      const previous = preferences;
-      preferences = { ...(params as UpdatePreferences) };
-      try { await persist(); }
+      try { await persist({ ...(params as UpdatePreferences) }); }
       catch (value) {
-        preferences = previous;
         // Only the setting is in doubt, never an installation; whatever is running goes on.
         const failed = failureCode(value), code = failed === 'recovery-required' ? 'permission' : failed;
         if (!operation) return fail(code);

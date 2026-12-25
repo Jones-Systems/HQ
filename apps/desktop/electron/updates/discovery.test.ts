@@ -41,9 +41,16 @@ it('ignores installed or older releases and requires the explicit trusted fresh-
   expect(await discover({ ...f.input, installed: null, record: null, fresh: true, channel: 'preview' })).not.toBeNull();
 });
 
-it('keeps an update found earlier when the newest releases all belong to the other channel, and drops it once it is known to be gone', async () => {
+it('finds an update however many releases of the other channel are newer', async () => {
+  const f = options(), { candidateId } = (await discover(f.input))!;
+  for (const newer of [19, 20, 50]) {
+    f.release.releases.splice(0, f.release.releases.length - 1, ...Array.from({ length: newer }, (_, i) => ({ ...f.release.releases.at(-1)!, prerelease: false, tag_name: `hq-desktop-stable-${i}` })));
+    expect(await discover(f.input)).toMatchObject({ candidateId });
+  }
+});
+it('keeps an update found earlier when every release that a check reads belongs to the other channel, and drops it once it is known to be gone', async () => {
   const f = options(), known = (await discover(f.input))!;
-  const stable = Array.from({ length: 20 }, (_, i) => ({ ...f.release.releases[0]!, prerelease: false, tag_name: `hq-desktop-stable-${i}` }));
+  const stable = Array.from({ length: 200 }, (_, i) => ({ ...f.release.releases[0]!, prerelease: false, tag_name: `hq-desktop-stable-${i}` }));
   const older = { ...f.release.releases[0]! };
   f.release.releases.splice(0, 1, ...stable);
   expect(await discover({ ...f.input, known })).toBe(known);
