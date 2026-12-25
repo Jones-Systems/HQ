@@ -108,6 +108,43 @@ describe('save states and projection', () => {
     });
   });
 
+  describe('a move that still waits while Check finds that an earlier move with a lost answer was saved', () => {
+    /** Card A is moved to Active and the answer is lost. Its next move waits behind a review until after the Check. */
+    async function moveBehindLostMove(meanwhile: (h: Awaited<ReturnType<typeof setupQueue>>, id: string) => Promise<unknown>) {
+      const h = await setupQueue({ recovery: true, load: false });
+      await h.device.move(h.stored('A').id, h.stored('A').revision, 'next', { place: 'bottom' }, h.otherRid());
+      await h.store.load();
+      const { id, revision } = h.byTitle('A');
+      h.faults.next('lose-response');
+      expect(await h.store.move(id, 'active', { place: 'top' })).toMatchObject({ status: 'unconfirmed' });
+      const { requestId } = h.store.getState().unconfirmed[0]!;
+      const review = h.net.hold('markReviewed');
+      const reviewed = h.store.markReviewed(id);
+      await review.reached;
+      const move = h.store.move(id, 'considering', { place: 'top' });
+      h.stub.recovery.check = async () => ({ outcome: 'replayed', result: { ...await h.device.move(id, revision, 'active', { place: 'top' }, requestId), replayed: true } });
+      await h.store.reconcile();
+      expect(h.store.getState().unconfirmed).toEqual([]);
+      await meanwhile(h, id);
+      await h.store.poll();
+      review.release();
+      await reviewed;
+      return { h, outcome: await move };
+    }
+
+    it('goes through when nobody else moved the card', async () => {
+      const { h, outcome } = await moveBehindLostMove(async () => {});
+      expect(outcome).toMatchObject({ status: 'saved' });
+      expect(h.stored('A').status).toBe('considering');
+    });
+
+    it('does not take the card when someone else has put it back where it was before', async () => {
+      const { h, outcome } = await moveBehindLostMove((h, id) => h.device.move(id, h.stored('A').revision, 'next', { place: 'bottom' }, h.otherRid()));
+      expect(outcome).toMatchObject({ status: 'failed', error: { kind: 'revision_conflict', current: { status: 'next' } } });
+      expect(h.stored('A').status).toBe('next');
+    });
+  });
+
   it('reports a revision conflict truthfully with the current item', async () => {
     const { store, byTitle, device, otherRid } = await setup();
     const a = byTitle('A');
