@@ -147,10 +147,12 @@ function CaptureEditor({ open, onClose, store, state, feedback, drafts, initialS
         return;
       }
       if (outcome.status === 'saved' && status === 'inbox') landCapture(from, title.trim());
-      // A title typed while this one was being sent stays, with the dialog open; only what was sent is cleared.
-      const typed = titleRef.current?.value;
-      if (typed && typed !== title) {
+      // Only what was sent is cleared. A title typed instead of it or on behind it meanwhile stays, with the dialog open.
+      const typed = titleRef.current?.value ?? '';
+      const next = typed.startsWith(title) ? typed.slice(title.length).trimStart() : typed;
+      if (next) {
         onConsumed?.();
+        setTitle(next);
         setDate((current) => current === date ? null : current);
         return;
       }

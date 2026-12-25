@@ -4275,7 +4275,7 @@
    "states": [
     "Expanding an idle toolbar preserves its title, day or week and any time range. Board add starts with the column status",
     "Title is required. Choose status, accept a suggested date or add a day and kind. Saving to HQ drafts when offline is a separate choice",
-    "An unconfirmed submission goes to Work recovery for Check",
+    "An unconfirmed submission goes to Work recovery for Check. A title typed while the last one is saving stays as the next one, without its date",
     "Linked mode offers existing cards, an unavailable reason or a neutral title and explicit Create in Work. The dialog names the project and keeps the exact request ID and saved revision under Link details. Design text and attachments stay private"
    ],
    "keyboard": [
