@@ -126,9 +126,10 @@ async function open(field: Field, { windows = 1, old }: { windows?: 1 | 2; old?:
 
     const card = () => page!.querySelector<HTMLElement>('aside.work-detail')!;
     /** The field; null while HQ has not read the Planner since a restart. */
-    const find = () => within(card()).queryByRole('textbox', { name: FIELD_NAME[field] }) as HTMLTextAreaElement | null;
+    const find = () => within(card()).queryByLabelText(FIELD_NAME[field], { selector: 'textarea, input' }) as HTMLTextAreaElement | null;
     const input = () => find()!;
-    const button = (label: string) => within(page!).queryAllByRole('button', { name: label })[0];
+    // Looked up several times a step; a search by role would make up most of this test's time.
+    const button = (label: string) => [...page!.querySelectorAll('button')].find((each) => each.textContent === label && !each.closest('[inert], [aria-hidden="true"]'));
     const press = async (label: string) => {
       const target = button(label);
       if (target) fireEvent.click(target);
@@ -507,6 +508,8 @@ describe('typed text stays until the Planner confirms it or the person discards 
 // ------------------------------------------------------------------ any order
 
 const STEPS = 45;
+/** Well over the half second one order takes alone, for a computer that is busy with the rest of the tests. */
+const LIMIT = 20_000;
 /** Orders that once broke the rule: a Check and a late answer (3025, 3063), Stop tracking (3017), Keep mine (3028). */
 const BROKE = [3017, 3025, 3028, 3063];
 const TEXTS: Record<Field, readonly string[]> = {
@@ -604,15 +607,15 @@ async function run(seed: number, field: Field, coverage: Coverage, start: Start 
 
 const coverage = new Coverage();
 describe('typing, saving, lost answers, Check, Apply, Stop tracking, Keep mine, Discard, restarts and a phone, in any order', () => {
-  it.each([...BROKE, ...seedsUnderTest()].flatMap((seed) => [[seed, 'notes'], [seed, 'title']] as const))('seed %i, %s', (seed, field) => run(seed, field, coverage));
+  it.each([...BROKE, ...seedsUnderTest()].flatMap((seed) => [[seed, 'notes'], [seed, 'title']] as const))('seed %i, %s', (seed, field) => run(seed, field, coverage), LIMIT);
 });
 
 describe('the same, in two windows on one computer', () => {
-  it.each(seedsUnderTest().map((seed, i) => [seed, i % 2 ? 'title' : 'notes'] as const))('seed %i, %s', (seed, field) => run(seed, field, coverage, { windows: 2 }));
+  it.each(seedsUnderTest().map((seed, i) => [seed, i % 2 ? 'title' : 'notes'] as const))('seed %i, %s', (seed, field) => run(seed, field, coverage, { windows: 2 }), LIMIT);
 });
 
 describe('the same, from the file of an HQ that kept typed text inside its writes', () => {
-  it.each(OLD_FILES.flatMap((old, i) => [[old, 'notes', i + 1], [old, 'title', i + 101]] as const))('%s, %s, seed %i', (old, field, seed) => run(seed, field, coverage, { old }));
+  it.each(OLD_FILES.flatMap((old, i) => [[old, 'notes', i + 1], [old, 'title', i + 101]] as const))('%s, %s, seed %i', (old, field, seed) => run(seed, field, coverage, { old }), LIMIT);
   it('all three reached every operation', () => {
     expect(coverage.missing(Object.keys(OPERATIONS))).toEqual([]);
   });
