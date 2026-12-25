@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { animateElement, Button, IconButton, InlineNotice, prefersReducedMotion, StateView, StatusIndicator, type ReferencePort } from '@hq/ui';
 import {
-  areasOf, changedElsewhere, DEFAULT_SETTINGS, formatMoment, HORIZONS, KINDS, MOTIVATIONS, plannerToday, PRIORITIES, STATUS_LABEL, LIMITS,
+  areasOf, changedElsewhere, DEFAULT_SETTINGS, formatMoment, HORIZONS, KINDS, MOTIVATIONS, plannerToday, PRIORITIES, STATUS_LABEL, LIMITS, shownText, TEXT_FIELDS,
   type DateInput, type Horizon, type Item, type ItemKind, type ItemPatch, type Motivation, type PatchField, type Priority, type ReferenceInput,
   type StepInput, type TextField, type WorkState, type WorkStore, type WriteOutcome,
 } from '../core';
@@ -102,7 +102,7 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
 
   const item = state.items.find((candidate) => candidate.id === itemId);
   const conflict: PatchField[] = [
-    ...typed.filter((entry) => changedElsewhere(state, entry)).map(({ field }) => field), ...(snapshot.conflicts[itemId]?.fields ?? []),
+    ...TEXT_FIELDS.filter((field) => typed.some((entry) => entry.field === field && changedElsewhere(state, entry))), ...(snapshot.conflicts[itemId]?.fields ?? []),
   ];
   // The notice keeps its words while it fades out after Keep mine or Use theirs.
   const lastConflict = useRef(conflict);
@@ -119,11 +119,6 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
       void editor.flushText('notes');
     }
   }, [editor]);
-
-  // A notes edit kept while offline is sent once the Planner answers again; it was known not delivered.
-  useEffect(() => {
-    if (!offline && store.typed.get(itemId, 'notes') && !timer.current) void editor.flushText('notes');
-  }, [offline, editor, itemId, store]);
 
   // Browsers without `field-sizing` need the title field sized by hand so a long title wraps instead of clipping.
   const titleText = item ? fieldText(store, item, 'title') : '';
@@ -182,11 +177,12 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
 
   const pending = state.pending.some((p) => 'id' in p.write && p.write.id === itemId);
   const unconfirmed = state.unconfirmed.some((u) => 'id' in u.write && u.write.id === itemId);
-  const dirty = typed.some(({ field, text }) => text !== (item[field] ?? ''));
+  const held = state.confirmed?.items.find((candidate) => candidate.id === itemId);
+  const dirty = typed.some(({ field, text }) => text !== shownText(held?.[field]));
   const saveState = conflict.length ? <StatusIndicator tone="warning" label="Changed elsewhere" />
     : unconfirmed ? <StatusIndicator tone="unknown" label="Save result unknown" action={{ label: 'Check', onAction: () => void store.reconcile() }} />
       : pending ? <StatusIndicator tone="neutral" busy label="Saving…" />
-        : offline && dirty ? <StatusIndicator tone="danger" label="Offline · kept on this device" />
+        : offline && dirty ? <StatusIndicator tone="danger" label={state.durable === 'failed' ? 'Offline · not kept on this device' : 'Offline · kept on this device'} />
           : dirty ? <StatusIndicator tone="neutral" label="Unsaved changes" />
             : state.save.kind === 'saved' ? <StatusIndicator tone="success" label="Saved" detail={`· ${formatMoment(state.save.at, settings.default_tz)}`} />
               : null;

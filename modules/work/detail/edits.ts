@@ -1,6 +1,6 @@
 import {
-  changedElsewhere, stripDerived, TEXT_FIELDS,
-  type Item, type ItemPatch, type PatchField, type PlanningDate, type TextField, type WorkStore, type WriteOutcome,
+  changedElsewhere, sameValue, TEXT_FIELDS, writableValue,
+  type Item, type ItemPatch, type PatchField, type TextField, type Values, type WorkStore, type WriteOutcome,
 } from '../core';
 import { reportWrite } from '../board/actions';
 import type { Feedback } from '../board/feedback';
@@ -23,25 +23,6 @@ export function fieldWords(fields: readonly PatchField[]): string {
   const words = fields.map((field) => FIELD_WORD[field]);
   return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 }
-
-/** A field's write form, for comparison: dates lose their derived read-only members. */
-export function writableValue(field: PatchField, value: unknown): unknown {
-  return field === 'dates' && Array.isArray(value) ? (value as PlanningDate[]).map(stripDerived) : value;
-}
-
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical((value as Record<string, unknown>)[key])]));
-  }
-  return value;
-}
-
-export function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
-}
-
-type Values = Partial<Record<PatchField, unknown>>;
 
 export interface SaveOptions {
   /** Toast text on success, with Undo. Omitted for autosaved notes, whose undo stays on Ctrl/⌘+Z. */
