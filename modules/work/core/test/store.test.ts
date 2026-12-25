@@ -4,6 +4,7 @@ import { fixtureTransport } from '../../live/test/support';
 import { createFixturePlanner, MAX_REMEMBERED_REQUESTS } from '../fixtures/adapter';
 import { withFaults } from '../fixtures/faults';
 import { PLANNER_PORT_KEYS, REPLAY_FEATURE, type PlannerPort } from '../port';
+import { gate, setup as setupQueue } from './queue-support';
 import { createWorkStore, saveLabel, sharedWorkStore, UNDO_LIMIT, type WorkStore } from '../store';
 
 function clock(start = '2026-10-21T16:00:00.000Z') {
@@ -63,6 +64,48 @@ describe('save states and projection', () => {
     const outcome = await store.move(byTitle('A').id, 'next', { after_id: b.id });
     expect(outcome).toEqual({ status: 'failed', error: { kind: 'order_conflict' } });
     expect(store.getState().notices.at(-1)!.text).toMatch(/nothing moved/u);
+  });
+
+  describe.each(['patch', 'move'] as const)('a move made while the answer to an earlier %s of the card is on its way', (earlier) => {
+    /** `meanwhile` happens before that answer comes, and HQ reads the board after it. */
+    async function moveWhileWaiting(meanwhile: (h: Awaited<ReturnType<typeof setupQueue>>, id: string) => Promise<unknown>) {
+      const [reached, answer] = [gate(), gate()];
+      const h = await setupQueue({ wrap: (port) => ({ ...port, [earlier]: async (...args: never[]) => {
+        const result = await (port[earlier] as (...a: never[]) => Promise<unknown>)(...args);
+        reached.open();
+        await answer.opened;
+        return result;
+      } }) });
+      const { id } = h.byTitle('A');
+      const first = earlier === 'patch' ? h.store.patch(id, { priority: 'high' }) : h.store.move(id, 'next', { place: 'bottom' });
+      await reached.opened;
+      const move = h.store.move(id, 'active', { place: 'top' });
+      await meanwhile(h, id);
+      await h.store.poll();
+      answer.open();
+      expect(await first).toMatchObject({ status: 'saved' });
+      return { h, outcome: await move };
+    }
+
+    it('does not take the card from where someone else has put it since', async () => {
+      const { h, outcome } = await moveWhileWaiting((h, id) => h.device.move(id, h.stored('A').revision, 'considering', { place: 'top' }, h.otherRid()));
+      expect(outcome).toMatchObject({ status: 'failed', error: { kind: 'revision_conflict', current: { status: 'considering' } } });
+      expect(h.stored('A').status).toBe('considering');
+      expect(h.shown('A').status).toBe('considering');
+      expect(h.store.getState()).toMatchObject({ pending: [], conflicts: [{ attempted: { op: 'move', status: 'active' } }] });
+      // Moved again, now that the person has seen it there.
+      expect(await h.store.move(h.stored('A').id, 'active', { place: 'top' })).toMatchObject({ status: 'saved' });
+      expect(h.stored('A').status).toBe('active');
+    });
+
+    it('goes through when only its neighbours moved or someone else edited it', async () => {
+      const { h, outcome } = await moveWhileWaiting(async (h, id) => {
+        await h.device.create({ title: 'D', status: 'next' }, h.otherRid());
+        await h.device.patch(id, h.stored('A').revision, { notes: 'theirs' }, h.otherRid());
+      });
+      expect(outcome).toMatchObject({ status: 'saved' });
+      expect(h.stored('A')).toMatchObject({ status: 'active', notes: 'theirs' });
+    });
   });
 
   it('reports a revision conflict truthfully with the current item', async () => {

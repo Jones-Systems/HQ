@@ -144,6 +144,8 @@ async function runSequence(seed: number, coverage: Coverage) {
   let store!: WorkStore;
   /** The revision each card got when another device last moved it. */
   const movedElsewhere = new Map<string, number>();
+  /** The moves asked for whose outcome is still open, each with the revision of the card the user saw. */
+  const asked: { id: string; status: Status; anchor: Anchor; seen: number }[] = [];
   const failures: string[] = [];
   const net = courier(device, control, {
     beforeApply(method, args) {
@@ -151,6 +153,11 @@ async function runSequence(seed: number, coverage: Coverage) {
       // already holds the edit. A send at an older revision is refused by the Planner, so only a matching one counts.
       const requestId = String(args[args.length - 1]);
       const entry = store?.getState().queued.find((q) => q.requestId === requestId && q.state === 'sending');
+      const move = method === 'move' && !entry ? asked.find(({ id }) => id === args[0]) : undefined;
+      if (move && move.status === args[2] && sameValue(move.anchor, args[3]) && (movedElsewhere.get(move.id) ?? 0) > move.seen
+        && control.stored().find((i) => i.id === move.id)?.revision === args[1]) {
+        failures.push(`move ${requestId} took a card from where another device had put it after the user made that move`);
+      }
       if (!entry || (method !== 'patch' && method !== 'move')) return;
       coverage.hit('queue_sent');
       const current = control.stored().find((i) => i.id === args[0]);
@@ -348,7 +355,9 @@ async function runSequence(seed: number, coverage: Coverage) {
         const status = r.pick(STATUS_IDS);
         const anchor = anchorIn(store.getState().items, status, id);
         trace.push(`move ${id} ${status} ${JSON.stringify(anchor)}`);
-        track('move', store.move(id, status, anchor), outcomeOf('move'));
+        const move = { id, status, anchor, seen: known().find((i) => i.id === id)?.revision ?? 0 };
+        asked.push(move);
+        track('move', store.move(id, status, anchor).finally(() => asked.splice(asked.indexOf(move), 1)), outcomeOf('move'));
         break;
       }
       case 'archive': {
@@ -396,7 +405,7 @@ async function runSequence(seed: number, coverage: Coverage) {
         else if (roll < 0.8) {
           const status = r.pick(STATUS_IDS);
           const { item: moved } = await device.move(item.id, item.revision, status, { place: r.chance(0.5) ? 'top' : 'bottom' }, deviceRid());
-          movedElsewhere.set(item.id, moved!.revision);
+          if (moved!.status !== item.status || moved!.position !== item.position) movedElsewhere.set(item.id, moved!.revision);
         } else await device.setArchived(item.id, item.revision, !item.archived_at, deviceRid());
         coverage.hit('device_write');
         break;
