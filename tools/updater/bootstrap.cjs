@@ -140,11 +140,8 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
         }
         if (journal.state === 'held' && journal.reason === 'incompatible-recovery') throw new UpdateError('recovery-required', 'Legacy profile compatibility requires explicit recovery.');
         try { await native.verifyBundle(journal.candidate.bundlePath, receiptOf(journal.candidate.manifest)); }
-        catch (error) {
-          // This update cannot go on. While it has replaced nothing, it ends here and the installed app starts.
-          if ((journal.resumeState ?? journal.state) !== 'prepared') throw error;
-          journal = await engine.abandon(record, self);
-        }
+        // This update cannot go on. While it has replaced nothing, it ends here and the installed app starts.
+        catch { journal = await engine.abandon(record); }
         if (journal.state !== 'restored') {
           journal = await engine.save(record, journal, { initiating: self });
           handoff = true;
@@ -159,7 +156,7 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
         } catch (error) {
           // Only while no transaction was begun is the installed app untouched, and may it start once it passes its own check.
           if (digest(await engine.read(record)) !== before) throw error;
-          notInstalled = Object.freeze({ code: error.code, syscall: error.syscall });
+          notInstalled = Object.freeze({ code: error.code, syscall: error.syscall, candidate: consent.candidate });
         }
       }
       if (handoff) {
@@ -264,13 +261,15 @@ async function run({ app, importMain, bundlePath, adapters = {} }) {
         await state.write(path.join(record.stateRoot, 'scheduled.json'), { schemaVersion: 1, installationId: record.installationId, installedId: digest(record.installed), consentId: crypto.randomBytes(16).toString('hex'), candidate });
       });
     },
-    async cancelScheduled() {
+    /** Cancels the accepted update only while it is the one the person was shown. */
+    async cancelScheduled(candidateId) {
       ensure(!disposed, 'Bootstrap is disposed.', 'unavailable');
       return state.withGate(record, self, async () => {
         const filename = path.join(record.stateRoot, 'scheduled.json');
         const consent = await state.optional(filename);
         if (consent === null) return;
         validateConsent(consent, record, engine);
+        ensure(consent.candidate.candidateId === candidateId, 'Another update is scheduled.', 'stale-candidate');
         await state.fs.unlink(filename);
         await syncDirectory(record.stateRoot, { fs: state.fs });
       });

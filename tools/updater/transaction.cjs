@@ -265,16 +265,12 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
     await checkpoint('stage-retry-ready', clone(journal));
     return { journal, claim };
   }
-  /** Ends an update that has replaced nothing yet, so the installed app may start again. Its files stay, as after any rollback. */
-  async function abandon(record, self) {
-    let journal = await read(record);
-    ensure(journal && (journal.resumeState ?? journal.state) === 'prepared' && journal.prior !== null, 'The update can no longer be abandoned.', 'recovery-required');
+  /** Ends an update that has replaced nothing, proved by the installed app itself, so that app may start again. Its copies stay, as after any rollback. */
+  async function abandon(record) {
+    const journal = await read(record);
+    ensure(journal && journal.prior !== null && ['prepared', 'staged'].includes(journal.resumeState ?? journal.state), 'The update can no longer be abandoned.', 'recovery-required');
     await untouchedTarget(record, journal);
-    journal = await resume(record, journal);
-    const claim = await readStageClaim(record, journal);
-    if (claim !== null) return (await quarantineStage(record, journal, self, claim)).journal;
-    ensure(await absent(journal.stagePath) && await absent(journal.failedPath), 'Stage preparation has an unknown effect.', 'recovery-required');
-    return save(record, journal, { state: 'restored' });
+    return save(record, journal, { state: 'restored', resumeState: null, reason: null });
   }
   async function activate(record, self) {
     let journal = await read(record);

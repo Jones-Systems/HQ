@@ -48,7 +48,10 @@ test('schedule/cancel persist exact consent, leave the app running and preserve 
   assert.equal(f.calls.some(call => call[0] === 'spawnHelper'), false);
   assert.equal(await fs.readFile(path.join(f.record.userData, 'untouched.data'), 'utf8'), 'synthetic profile bytes');
   await assert.rejects(context.schedule({ ...f.candidate, candidateId: 'f'.repeat(64) }), { code: 'stale-candidate' });
-  await context.cancelScheduled();
+  // Cancelling names the update that was shown, and another accepted one stays.
+  await assert.rejects(context.cancelScheduled('f'.repeat(64)), { code: 'stale-candidate' });
+  assert.equal((await readJson(path.join(f.record.stateRoot, 'scheduled.json'))).candidate.candidateId, f.candidate.candidateId);
+  await context.cancelScheduled(f.candidate.candidateId);
   await assert.rejects(readJson(path.join(f.record.stateRoot, 'scheduled.json')), { code: 'ENOENT' });
   await context.dispose();
   await assert.rejects(context.schedule(f.candidate), { code: 'unavailable' });
@@ -169,10 +172,11 @@ test('a damaged scheduled update does not stop HQ from starting, and can be canc
   // The installed version runs, nothing was begun, and the acceptance is the person's to cancel.
   assert.deepEqual(getContext().installed, f.prior);
   assert.equal(getContext().notInstalled.code, 'ENOENT');
+  assert.deepEqual(getContext().notInstalled.candidate, f.candidate);
   assert.equal((await readJson(consent)).candidate.candidateId, f.candidate.candidateId);
   assert.equal(await f.engine.read(f.record), null);
   assert.equal(f.calls.some(call => call[0] === 'spawnHelper'), false);
-  await getContext().cancelScheduled();
+  await getContext().cancelScheduled(f.candidate.candidateId);
   await assert.rejects(readJson(consent), { code: 'ENOENT' });
   await getContext().dispose();
   useAppProcess(f, 403);
@@ -226,13 +230,13 @@ test('a sound update that may not be installed beside the ones already kept does
   await accept();
   assert.equal((await run(options(f, fakeApp(f.record.appName), async () => {}))).state, 'running');
   assert.equal(getContext().notInstalled.code, 'space');
-  await getContext().cancelScheduled();
+  await getContext().cancelScheduled(f.candidate.candidateId);
   await getContext().dispose();
 });
 
-for (const stage of ['untouched', 'partly copied', 'replaced']) test(`an update damaged after HQ handed it over does not stop HQ from starting while the installed app is in place (${stage})`, async t => {
-  let armed = stage !== 'untouched';
-  const stop = { 'partly copied': 'stage-creation-recorded', replaced: 'after-retain-prior' }[stage];
+const interruptions = { untouched: null, 'copy begun': 'stage-created', 'partly copied': 'stage-creation-recorded', copied: 'staged', replaced: 'after-retain-prior' };
+for (const [stage, stop] of Object.entries(interruptions)) test(`an update damaged after HQ handed it over does not stop HQ from starting while the installed app is in place (${stage})`, async t => {
+  let armed = stop !== null;
   const f = await fixture(t, { checkpoint: async name => { if (armed && name === stop) { armed = false; throw new Error('power lost'); } } });
   await f.writeRecord();
   useAppProcess(f);
@@ -241,7 +245,7 @@ for (const stage of ['untouched', 'partly copied', 'replaced']) test(`an update 
   await getContext().dispose();
   useAppProcess(f, 402);
   assert.equal((await run(options(f, fakeApp(f.record.appName), async () => assert.fail('main imported')))).state, 'handoff');
-  if (stage !== 'untouched') {
+  if (stop !== null) {
     f.processes.clear();
     f.setSelf(f.helperIdentity);
     await assert.rejects(f.activate(), /power lost/);
@@ -249,7 +253,12 @@ for (const stage of ['untouched', 'partly copied', 'replaced']) test(`an update 
   await fs.unlink(path.join(f.candidate.bundlePath, 'Contents/Resources/app/build-receipt.json'));
   useAppProcess(f, 403);
   const start = run(options(f, fakeApp(f.record.appName), async () => {}));
-  if (stage === 'replaced') { await assert.rejects(start, { code: 'ENOENT' }); return; }
+  if (stage === 'replaced') {
+    const before = await f.engine.read(f.record);
+    await assert.rejects(start, { code: 'recovery-required' });
+    assert.deepEqual(await f.engine.read(f.record), before);
+    return;
+  }
   assert.equal((await start).state, 'running');
   assert.equal(getContext().recovery.state, 'restored');
   assert.deepEqual(await f.native.verifyBundle(f.record.targetPath, f.prior), f.prior);

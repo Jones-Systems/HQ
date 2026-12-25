@@ -3,7 +3,7 @@ import { writeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import type { BuildReceipt, InstallationRecord, PreparedCandidate, UpdateStatus } from '@hq/contracts/updates';
-import { createUpdateHost } from './updates/host.js';
+import { createUpdateHost, type UpdateHostOptions } from './updates/host.js';
 import { createShellHealthGate, registerUpdateBridge, UPDATE_STATUS } from './update-bridge.js';
 import { validateDevelopmentUrl } from './security.js';
 import { createMainWindow } from './contents-factory.js';
@@ -31,11 +31,11 @@ interface BootstrapContext {
   readonly record: InstallationRecord;
   readonly installed: BuildReceipt | null;
   readonly recovery: UpdateStatus['recovery'];
-  readonly notInstalled: { readonly code?: unknown; readonly syscall?: unknown } | null;
+  readonly notInstalled: UpdateHostOptions['notInstalled'];
   markMainReady(): Promise<boolean>;
   markRendererReady(): Promise<boolean>;
   schedule(candidate: PreparedCandidate): Promise<void>;
-  cancelScheduled(): Promise<void>;
+  cancelScheduled(candidateId: string): Promise<void>;
   dispose(): Promise<void>;
 }
 const bootstrap: BootstrapContext | undefined = app.isPackaged
@@ -49,7 +49,7 @@ const updateOptions = () => ({
   recovery: bootstrap?.recovery ?? null,
   notInstalled: bootstrap?.notInstalled ?? null,
   schedule: async (candidate: PreparedCandidate) => { if (!bootstrap) throw Error('Updates unavailable'); await bootstrap.schedule(candidate); },
-  cancelScheduled: async () => { if (!bootstrap) throw Error('Updates unavailable'); await bootstrap.cancelScheduled(); },
+  cancelScheduled: async (candidateId: string) => { if (!bootstrap) throw Error('Updates unavailable'); await bootstrap.cancelScheduled(candidateId); },
 });
 let updates = createUpdateHost({ ...updateOptions(), record: null });
 let unsubscribeUpdates = updates.subscribe(status => { for (const listener of updateListeners) listener(status); });

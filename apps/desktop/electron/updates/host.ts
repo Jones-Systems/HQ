@@ -16,10 +16,11 @@ export interface UpdateHostOptions {
   readonly installed: BuildReceipt | null;
   readonly record: InstallationRecord | null;
   readonly schedule: (candidate: PreparedCandidate) => Promise<void>;
-  readonly cancelScheduled: () => Promise<void>;
+  /** Cancels the accepted update only while it is this one. */
+  readonly cancelScheduled: (candidateId: string) => Promise<void>;
   readonly recovery?: UpdateStatus['recovery'];
   /** The accepted update this start could not begin to install, with the failure. It is still scheduled. */
-  readonly notInstalled?: { readonly code?: unknown; readonly syscall?: unknown } | null;
+  readonly notInstalled?: { readonly code?: unknown; readonly syscall?: unknown; readonly candidate: PreparedCandidate } | null;
   readonly platform?: string;
   readonly architecture?: string;
   readonly adapters?: {
@@ -52,9 +53,9 @@ function explain(code: UpdateErrorCode, action?: string, downloadKept = false): 
   if (code === 'unverified' && action === 'download') return 'HQ could not check the download, so it was not kept. Download it again.';
   return messages[code];
 }
-/** Why this start could not install the scheduled update. Unreadable metadata in its bundle is damage, as at Install. */
+/** Why this start could not install the scheduled update. Only Install compares the files with what was downloaded, so damage is not certain here. */
 function explainNotInstalled(failure: { readonly code?: unknown }): NonNullable<UpdateStatus['error']> {
-  if (isDamaged(failure) || failure.code === 'invalid') return { code: 'integrity', message: 'The scheduled update could not be installed because its files are damaged. Cancel it, then download it again.' };
+  if (isDamaged(failure) || failure.code === 'invalid') return { code: 'integrity', message: 'The scheduled update did not pass HQ’s check, so it was not installed. HQ tries again at its next start, or you can cancel it and install it again.' };
   // Installing begins by keeping the version before it; the disk is not checked until later.
   if (failure.code === 'space') return { code: 'space', message: 'The scheduled update could not be installed because HQ already keeps as many earlier versions as it may. Cancel it to stay on this version.' };
   return { code: 'unverified', message: 'The scheduled update could not be installed at this start. HQ tries again at its next start, or you can cancel it.' };
@@ -89,25 +90,28 @@ export function createUpdateHost(options: UpdateHostOptions) {
   /** A finished rollback is only news: HQ checked the restored app before it started. Any other recovery holds every update action. */
   const unfinished = recovery !== null && !restored;
   let preferences: UpdatePreferences = { automaticChecks: true, backgroundDownload: false };
-  /** The installation itself knows what is still accepted; what this host saved about it can be older. */
-  let notInstalled = options.notInstalled ? explainNotInstalled(options.notInstalled) : null;
-  let candidate: DiscoveredCandidate | null = null, prepared: PreparedCandidate | null = null, scheduled = notInstalled !== null;
-  let phase: UpdateStatus['phase'] = !supported ? 'unavailable' : unfinished ? 'held' : scheduled ? 'scheduled' : 'idle';
+  /** The scheduled update, as the installation itself holds it. What this host saved can be older, missing or damaged. */
+  let accepted: PreparedCandidate | null = options.notInstalled?.candidate ?? null;
+  let candidate: DiscoveredCandidate | null = null, prepared: PreparedCandidate | null = null;
+  let phase: UpdateStatus['phase'] = !supported ? 'unavailable' : unfinished ? 'held' : accepted ? 'scheduled' : 'idle';
   let lastCheckedAt: string | null = null, nextCheckAt: string | null = null;
-  let progress: UpdateStatus['progress'] = null, error: UpdateStatus['error'] = notInstalled;
+  let progress: UpdateStatus['progress'] = null, error: UpdateStatus['error'] = options.notInstalled ? explainNotInstalled(options.notInstalled) : null;
   /** An installation request ended without a known result. HQ settles it when it next starts; nothing else here may clear it. */
   let uncertain = false;
-  let disposed = false, started = false, initialized: Promise<void> | null = null, initializationFailed = false;
+  let disposed = false, started = false, initialized: Promise<void> | null = null;
+  /** Why the saved state can't be used. It is not written over then, and an update can only be cancelled. */
+  let unreadable: UpdateStatus['error'] = null;
   let timer: unknown = null, failures = 0, persistence = Promise.resolve();
   let operation: { kind: 'check' | 'download' | 'schedule' | 'cancelScheduled'; controller: AbortController; done: Promise<UpdateResult> } | null = null;
   const listeners = new Set<(status: UpdateStatus) => void>();
 
   function status(): UpdateStatus {
+    const shown = accepted ?? candidate;
     return Object.freeze({
       schemaVersion: 1, phase, supported: supported && !disposed,
       installed: Object.freeze({ version: installed?.version ?? 'Development', sourceSha: installed?.sourceSha ?? null, channel: record?.channel ?? installed?.channel ?? 'preview' }),
       preferences: Object.freeze({ ...preferences }), lastCheckedAt, nextCheckAt,
-      candidate: candidate ? Object.freeze({ candidateId: candidate.candidateId, version: candidate.manifest.version, sourceSha: candidate.manifest.sourceSha, size: candidate.manifest.archive.size, publishedAt: candidate.manifest.publishedAt }) : null,
+      candidate: shown ? Object.freeze({ candidateId: shown.candidateId, version: shown.manifest.version, sourceSha: shown.manifest.sourceSha, size: shown.manifest.archive.size, publishedAt: shown.manifest.publishedAt }) : null,
       progress: progress ? Object.freeze({ ...progress }) : null, error: error ? Object.freeze({ ...error }) : null, recovery,
     });
   }
@@ -125,18 +129,18 @@ export function createUpdateHost(options: UpdateHostOptions) {
     return isDamaged(value) ? 'integrity' : 'unverified';
   }
   /** Where the known update stands when nothing is running. */
-  function restingPhase(): UpdateStatus['phase'] { return uncertain ? 'held' : scheduled ? 'scheduled' : prepared ? 'ready' : candidate ? 'available' : 'idle'; }
+  function restingPhase(): UpdateStatus['phase'] { return uncertain ? 'held' : accepted ? 'scheduled' : prepared ? 'ready' : candidate ? 'available' : 'idle'; }
   function fail(code: UpdateErrorCode, message = messages[code]): UpdateResult {
     const held = uncertain;
     uncertain ||= code === 'recovery-required';
     if (!held) error = { code, message };
     // A failed action does not undo an update already found or prepared: it stays usable beside the error.
-    phase = uncertain || candidate && !initializationFailed ? restingPhase() : 'error';
+    phase = uncertain || candidate && !unreadable ? restingPhase() : 'error';
     progress = null;
     emit();
     return result(code);
   }
-  function saved(): SavedState { return { schemaVersion: 1, preferences, lastCheckedAt, candidate, prepared, scheduled }; }
+  function saved(): SavedState { return { schemaVersion: 1, preferences, lastCheckedAt, candidate, prepared, scheduled: accepted !== null && accepted.candidateId === prepared?.candidateId }; }
   function persist(): Promise<void> {
     const state = saved();
     const next = persistence.then(() => storage!.write(state));
@@ -149,7 +153,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
   }
   function scheduleCheck(initial = false): void {
     clearTimer();
-    if (!started || disposed || !supported || initializationFailed || unfinished || uncertain || scheduled || !preferences.automaticChecks) return;
+    if (!started || disposed || !supported || unreadable || unfinished || uncertain || accepted || !preferences.automaticChecks) return;
     const base = initial ? 30000 : failures ? Math.min(6 * 60 * 60 * 1000, 60000 * 2 ** Math.min(failures, 9)) : 6 * 60 * 60 * 1000;
     const milliseconds = base + Math.floor(Math.max(0, Math.min(1, clock.random())) * (initial ? 60000 : base / 6));
     nextCheckAt = new Date(clock.now() + milliseconds).toISOString();
@@ -157,7 +161,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
       timer = null; nextCheckAt = null;
       if (operation) { scheduleCheck(); return; }
       void call('check', {}).then(checked => {
-        if (checked.ok && !disposed && preferences.backgroundDownload && candidate && !prepared && !scheduled && !operation) void call('download', { candidateId: candidate.candidateId });
+        if (checked.ok && !disposed && preferences.backgroundDownload && candidate && !prepared && !accepted && !operation) void call('download', { candidateId: candidate.candidateId });
       });
     }, milliseconds);
     emit();
@@ -192,7 +196,12 @@ export function createUpdateHost(options: UpdateHostOptions) {
       if (value.scheduled && !prepared) throw new UpdateFailure('integrity');
       // The saved flag no longer counts: this start came after the accepted installation was tried.
       phase = unfinished ? 'held' : restingPhase();
-    })().catch(value => { initializationFailed = true; fail(failureCode(value)); throw value; });
+    })().catch(value => {
+      const code = failureCode(value);
+      unreadable = { code, message: messages[code] };
+      if (!accepted) fail(code);
+      throw value;
+    });
     return initialized;
   }
   function run(kind: NonNullable<typeof operation>['kind'], work: (signal: AbortSignal) => Promise<void>): Promise<UpdateResult> {
@@ -227,7 +236,8 @@ export function createUpdateHost(options: UpdateHostOptions) {
     const valid = typeof route === 'string' && (noParams.includes(route) ? closed(params, []) : route === 'preferences' ? validPreferences(params) : ['download', 'schedule'].includes(route) && closed(params, ['candidateId']) && typeof params.candidateId === 'string' && /^[a-f0-9]{64}$/.test(params.candidateId));
     if (!valid) return result('invalid');
     if (disposed || !supported) return route === 'status' ? result() : result('unavailable');
-    try { await initialize(); } catch { return result(error?.code ?? 'integrity'); }
+    try { await initialize(); }
+    catch { if (!accepted || route !== 'status' && route !== 'cancelScheduled') return result(unreadable?.code ?? 'integrity'); }
     if (disposed) return result('unavailable');
     if (route === 'status') return result();
     if (route === 'cancelDownload') {
@@ -254,20 +264,18 @@ export function createUpdateHost(options: UpdateHostOptions) {
     }
     if (operation) return result('busy');
     if (route === 'cancelScheduled') {
-      if (!scheduled) return result('invalid');
+      if (!accepted) return result('invalid');
+      const { candidateId } = accepted;
       return run('cancelScheduled', async () => {
         try {
-          await options.cancelScheduled();
-          scheduled = false;
-          // Damaged files are fetched afresh; Download replaces the copy that is still there.
-          if (notInstalled?.code === 'integrity') prepared = null;
-          notInstalled = null;
-          await persist();
+          await options.cancelScheduled(candidateId);
+          accepted = null;
+          if (!unreadable) await persist();
         } catch { throw new UpdateFailure('recovery-required'); }
-        phase = restingPhase(); error = null; scheduleCheck(); emit();
+        phase = unreadable ? 'error' : restingPhase(); error = unreadable; scheduleCheck(); emit();
       });
     }
-    if (scheduled) return result('busy');
+    if (accepted) return result('busy');
     if (route === 'check') return run('check', async signal => {
       phase = 'checking'; error = null; progress = null; clearTimer(); emit();
       const found = await (options.adapters?.discover ?? discover)({ installed: installed!, record: record!, known: candidate, architecture: architecture as UpdateArchitecture, transport: options.adapters?.transport ?? nodeTransport, verify, cachePath: storage!.trustCache, signal });
@@ -307,7 +315,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
         if (signal.aborted) throw signal.reason;
         try {
           await options.schedule(selected);
-          scheduled = true;
+          accepted = selected;
           await persist();
         } catch (value) { throw object(value) && value.nothingScheduled === true ? value : new UpdateFailure('recovery-required'); }
         phase = 'scheduled'; error = null; clearTimer(); emit();
