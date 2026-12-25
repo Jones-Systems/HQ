@@ -4,8 +4,8 @@ import type { ServiceResponse, SocialServiceRoute, WorkServiceRoute, WorkMutatio
 import type { ServiceConfig } from './service-config.js';
 
 export const CHANNELS = Object.freeze({ social: 'hq:svc:social', work: 'hq:svc:work', workLocal: 'hq:svc:work-local', design: 'hq:svc:design', config: 'hq:svc:config', wiki: 'hq:svc:wiki' });
-// `response` is the default response cap. `socialWorkspace` is the Social snapshot's own cap: it carries every draft body (up to 50,000 characters each).
-export const LIMITS = Object.freeze({ social: 2_000_000, work: 256 * 1024, replay: 352 * 1024, response: 2_000_000, socialWorkspace: 16 * 1024 * 1024 });
+// `response` is the default response cap. `socialWorkspace` is the Social snapshot's own cap: it carries every draft body (up to 50,000 characters each). `workState` is the Planner board's: it carries every item, archived ones too, with its notes.
+export const LIMITS = Object.freeze({ social: 2_000_000, work: 256 * 1024, replay: 352 * 1024, response: 2_000_000, socialWorkspace: 16 * 1024 * 1024, workState: 16 * 1024 * 1024 });
 const unavailable = (): ServiceResponse => ({ ok: false, kind: 'unavailable' });
 export function record(v: unknown): v is Record<string, unknown> { return v !== null && typeof v === 'object' && !Array.isArray(v) && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null); }
 export function keys(p: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): boolean { return required.every(k => Object.hasOwn(p, k)) && Object.keys(p).every(k => required.includes(k) || optional.includes(k)); }
@@ -44,7 +44,7 @@ export function encodeWork(route: unknown, params: unknown): Encoded | null {
   if (typeof route !== 'string' || !Object.hasOwn(WORK_METHODS, route) || !record(params) || !jsonValue(params)) return null;
   const p = params;
   const method = WORK_METHODS[route as WorkServiceRoute];
-  if (route === 'state' || route === 'version') return keys(p, []) ? { method: 'GET', path: `/api/${route}`, loss: 'unavailable' } : null;
+  if (route === 'state' || route === 'version') return keys(p, []) ? { method: 'GET', path: `/api/${route}`, loss: 'unavailable', ...(route === 'state' ? { maxResponse: LIMITS.workState } : {}) } : null;
   if (route === 'item' || route === 'history') return keys(p, ['id']) && id(p.id) ? { method: 'GET', path: `/api/items/${p.id}${route === 'history' ? '/history' : ''}`, loss: 'unavailable' } : null;
   if (route === 'export') return null; // The byte-preserving export uses its own bounded reader.
   if (!requestId(p.requestId)) return null;
@@ -80,7 +80,7 @@ export function encodeWork(route: unknown, params: unknown): Encoded | null {
 }
 // Type-level check: the replay original is the same closed mutation input, never raw JSON bytes.
 export function encodeOriginal(call: WorkMutationCall): Encoded | null { return encodeWork(call.route, call.params); }
-/** The snapshot read, also used to learn or refresh the workspace token; it alone has the larger response cap. */
+/** The snapshot read, also used to learn or refresh the workspace token; it has its own larger response cap. */
 const workspaceRead = (): Encoded => ({ method: 'GET', path: SOCIAL_PATHS.workspace, loss: 'unavailable', maxResponse: LIMITS.socialWorkspace });
 export function encodeSocial(route: unknown, p: unknown): Encoded | null {
   if (typeof route !== 'string' || !Object.hasOwn(SOCIAL_PATHS, route) || !record(p) || !jsonValue(p)) return null;

@@ -194,12 +194,14 @@ describe('actual loopback HTTP transport', () => {
     };
     const respondWith = (payload: string) => server((_req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(payload); });
 
-    it('only the Social workspace snapshot has the larger cap, and the named limit is 16 MiB', () => {
+    it('only the Social workspace and Work board snapshots have the larger cap, and the named limit is 16 MiB', () => {
       expect(LIMITS.socialWorkspace).toBe(16_777_216);
+      expect(LIMITS.workState).toBe(16_777_216);
       expect(LIMITS.response).toBe(2_000_000);
       expect(encodeSocial('workspace', {})!.maxResponse).toBe(LIMITS.socialWorkspace);
       for (const [route, params] of [['sample', { tool: 'x-studio' }], ['run', { id: 'run123' }], ...socialMutations] as const) expect(encodeSocial(route, params)!.maxResponse).toBeUndefined();
-      for (const [route, params] of [['state', {}], ['item', { id: 'item123' }], ['create', original.params]] as const) expect(encodeWork(route, params)!.maxResponse).toBeUndefined();
+      expect(encodeWork('state', {})!.maxResponse).toBe(LIMITS.workState);
+      for (const [route, params] of [['version', {}], ['item', { id: 'item123' }], ['create', original.params]] as const) expect(encodeWork(route, params)!.maxResponse).toBeUndefined();
     });
 
     it('Social workspace accepts a response just over the default cap, up to 16 MiB, and fails one byte beyond it', async () => {
@@ -225,6 +227,17 @@ describe('actual loopback HTTP transport', () => {
         expect(result).toMatchObject({ ok: true, status: 200, body: { content: expect.any(Array) } });
         expect(JSON.stringify(result)).not.toContain('token-one');
         expect((result as { body: { content: unknown[] } }).body.content).toHaveLength(50);
+      } finally { await srv.close(); }
+    });
+
+    it('a large Planner board still opens: the Work snapshot has the same larger cap', async () => {
+      const items = Array.from({ length: 2_500 }, (_, n) => ({ id: `item${n}`, title: `Synthetic item ${n}`, notes: 'n'.repeat(800) }));
+      const payload = JSON.stringify({ items, settings: {}, state_version: 1 });
+      expect(Buffer.byteLength(payload)).toBeGreaterThan(LIMITS.response);
+      const srv = await respondWith(payload);
+      try {
+        const result = await createServices({ ...config, get: () => srv.url }).work('state', {});
+        expect(result).toMatchObject({ ok: true, status: 200, body: { items: expect.any(Array) } });
       } finally { await srv.close(); }
     });
 
@@ -278,12 +291,12 @@ describe('actual loopback HTTP transport', () => {
       } finally { await srv.close(); }
     });
 
-    it('Work keeps the 2,000,000-byte cap on reads and writes', async () => {
+    it('Work keeps the 2,000,000-byte cap on every other read and on writes', async () => {
       for (const [bytes, expected] of [[LIMITS.response, 'ok'], [LIMITS.response + 1, 'lost']] as const) {
         const srv = await respondWith(jsonOf(bytes));
         try {
           const svc = createServices({ ...config, get: () => srv.url });
-          const read = await svc.work('state', {}), write = await svc.work('create', original.params);
+          const read = await svc.work('item', { id: 'item123' }), write = await svc.work('create', original.params);
           if (expected === 'ok') { expect(read).toMatchObject({ ok: true, status: 200 }); expect(write).toMatchObject({ ok: true, status: 200 }); }
           else { expect(read).toEqual(unavailable); expect(write).toEqual({ ok: false, kind: 'unknown' }); }
         } finally { await srv.close(); }

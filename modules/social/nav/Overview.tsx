@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { Button, StatusChip, useListMotion, type ReferencePort, type StatusTone } from '@hq/ui';
 import { localToday, parseContentDestination } from '../content';
 import { isActiveRun, isRunId, type Brand, type DraftEditor, type RunRecord, type WorkspaceLoad, type WorkspaceSnapshot } from '../core';
-import { ChannelBadge, EmptyState, PageHeader, SocialIcon, useSocialFrame, type SocialIconName } from '../ui';
+import { ChannelBadge, EmptyState, PageHeader, SocialIcon, useMinuteTick, useSocialFrame, type SocialIconName } from '../ui';
 import { DELIVERED_LIMITS } from '../workbench';
 import { brandInitials } from './BrandSwitcher';
 import { Freshness, isOffline } from './freshness';
@@ -72,6 +72,7 @@ export function Overview({ snapshot, load, editors, brand, navigate, now, projec
   const id = useId();
   const framed = useSocialFrame() !== null;
   const offline = isOffline(load);
+  useMinuteTick();
   const clock = now();
   const today = localToday(clock);
   const toolOf = (run: RunRecord) => snapshot.tools.find((tool) => tool.id === run.tool);
