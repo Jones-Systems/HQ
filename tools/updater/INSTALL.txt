@@ -49,9 +49,11 @@ example because it does not pass verification, the disk is too full or HQ may
 not write to its folder, HQ verifies and starts the installed version, says why
 under Settings > Updates and keeps the update scheduled until it is installed or
 cancelled there. Settings shows and cancels the update the installation holds,
-whatever its own saved record says. An update that was already handed over ends
-as restored instead when its files are damaged, or when two launches replaced
-nothing, as long as the installed app is still in place. Health requires main initialization and the
+whatever its own saved record says. An update is handed over once. If it replaced
+nothing, the next launch ends it as restored and starts the installed app, and it
+can be accepted again. If a step fails while the installed app is set aside, the
+helper puts that app back. A power cut at that moment still needs recovery.
+Health requires main initialization and the
 renderer shell acknowledgement. Domain operations start after durable health.
 
 Run recovery from an independently authenticated bundle outside the target, or

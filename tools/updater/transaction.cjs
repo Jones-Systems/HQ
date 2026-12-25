@@ -53,7 +53,9 @@ function validateHealth(value, journal) {
   ensure(journal.launch !== null && sameProcess(value.process, journal.launch) && journal.profileOpened, 'Health process identity differs.', 'recovery-required');
   return value;
 }
-function createTransaction({ native = createNativeAdapter(), clock = Date.now, checkpoint = async () => {}, ...options } = {}) {
+function createTransaction({ native = createNativeAdapter(), clock = Date.now, checkpoint: reached = async () => {}, ...options } = {}) {
+  // Tests stop the updater at a checkpoint in place of a power cut, after which nothing here runs any more.
+  const checkpoint = async (...at) => { try { await reached(...at); } catch (error) { error.interrupted = true; throw error; } };
   const state = createState({ ...options, native, checkpoint });
   const io = state.fs;
   const journalFile = record => path.join(record.stateRoot, 'transaction.json');
@@ -98,6 +100,8 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
   async function archiveTerminal(record, previous) {
     if (previous === null) return;
     ensure(TERMINAL.includes(previous.state), 'An existing transaction requires recovery.', 'recovery-required');
+    // One that left no copy behind takes no place among the kept ones.
+    if (previous.state === 'restored' && await absent(previous.stagePath) && await absent(previous.priorPath) && await absent(previous.failedPath)) return;
     const directory = path.join(record.stateRoot, 'history');
     await io.mkdir(directory, { mode: 0o700 }).catch(error => { if (error.code !== 'EEXIST') throw error; });
     await assertNoSymlink(directory, { fs: io });
@@ -267,12 +271,65 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
   }
   /** The room an update needs beside the installed app, in a folder this user may write to. */
   const checkRoom = (record, candidate) => native.checkTarget(record, candidate.manifest.archive.expandedSize * 2 + 64 * 1024 * 1024);
+  /** The update never took the installed app from its place, or has put it back there. */
+  const replacedNothing = async journal => journal.prior !== null && ['prepared', 'staged', 'prior-retained'].includes(journal.resumeState ?? journal.state) && await absent(journal.priorPath);
   /** Ends an update that has replaced nothing, proved by the installed app itself, so that app may start again. Its copies stay, as after any rollback. */
   async function abandon(record) {
     const journal = await read(record);
-    ensure(journal && journal.prior !== null && ['prepared', 'staged'].includes(journal.resumeState ?? journal.state), 'The update can no longer be abandoned.', 'recovery-required');
+    ensure(journal && await replacedNothing(journal), 'The update can no longer be abandoned.', 'recovery-required');
     await untouchedTarget(record, journal);
     return save(record, journal, { state: 'restored', resumeState: null, reason: null });
+  }
+  /**
+   * Moves the installed app aside and the new one into its place. When something fails in between, this run still knows
+   * exactly what it did, so it puts the installed app back. After an interruption nobody does, and recovery decides.
+   */
+  async function replace(record, journal, self) {
+    const receipt = receiptOf(journal.candidate.manifest);
+    let setAside = false;
+    try {
+      if (journal.state === 'staged') {
+        await provenStage(record, journal);
+        await exact(journal.stagePath, receipt, record);
+        if (journal.prior) {
+          const priorExists = !await absent(journal.priorPath);
+          const targetExists = !await absent(record.targetPath);
+          ensure(priorExists !== targetExists, 'Prior-retention effect is unknown.', 'recovery-required');
+          if (priorExists) await exact(journal.priorPath, journal.prior, record);
+          else {
+            await exact(record.targetPath, journal.prior, record);
+            await rename(record, journal, record.targetPath, journal.priorPath, 'retain-prior', self, async () => { await provenStage(record, journal); setAside = true; });
+          }
+        } else ensure(await absent(record.targetPath) && await absent(journal.priorPath), 'Fresh target changed.', 'recovery-required');
+        journal = await save(record, journal, { state: 'prior-retained' });
+      }
+      if (journal.state === 'prior-retained') {
+        if (journal.prior) await exact(journal.priorPath, journal.prior, record);
+        const stageExists = !await absent(journal.stagePath);
+        const targetExists = !await absent(record.targetPath);
+        ensure(stageExists !== targetExists, 'Replacement effect is unknown.', 'recovery-required');
+        if (targetExists) {
+          await provenStage(record, journal, record.targetPath);
+          await exact(record.targetPath, receipt, record);
+        }
+        else {
+          await provenStage(record, journal);
+          await exact(journal.stagePath, receipt, record);
+          await rename(record, journal, journal.stagePath, record.targetPath, 'install-replacement', self, async () => {
+            await provenStage(record, journal);
+            ensure(await absent(record.targetPath), 'Replacement destination changed.', 'recovery-required');
+          });
+        }
+      }
+    } catch (error) {
+      if (setAside && !error.interrupted && await absent(record.targetPath)) {
+        await exact(journal.priorPath, journal.prior, record);
+        await io.rename(journal.priorPath, record.targetPath);
+        await syncDirectory(path.dirname(record.targetPath), { fs: io });
+      }
+      throw error;
+    }
+    return save(record, journal, { state: 'replacement-installed' });
   }
   async function activate(record, self) {
     let journal = await read(record);
@@ -321,40 +378,7 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
       await provenStage(record, journal);
       journal = await save(record, journal, { state: 'staged' });
     }
-    if (journal.state === 'staged') {
-      await provenStage(record, journal);
-      await exact(journal.stagePath, receipt, record);
-      if (journal.prior) {
-        const priorExists = !await absent(journal.priorPath);
-        const targetExists = !await absent(record.targetPath);
-        ensure(priorExists !== targetExists, 'Prior-retention effect is unknown.', 'recovery-required');
-        if (priorExists) await exact(journal.priorPath, journal.prior, record);
-        else {
-          await exact(record.targetPath, journal.prior, record);
-          await rename(record, journal, record.targetPath, journal.priorPath, 'retain-prior', self, () => provenStage(record, journal));
-        }
-      } else ensure(await absent(record.targetPath) && await absent(journal.priorPath), 'Fresh target changed.', 'recovery-required');
-      journal = await save(record, journal, { state: 'prior-retained' });
-    }
-    if (journal.state === 'prior-retained') {
-      if (journal.prior) await exact(journal.priorPath, journal.prior, record);
-      const stageExists = !await absent(journal.stagePath);
-      const targetExists = !await absent(record.targetPath);
-      ensure(stageExists !== targetExists, 'Replacement effect is unknown.', 'recovery-required');
-      if (targetExists) {
-        await provenStage(record, journal, record.targetPath);
-        await exact(record.targetPath, receipt, record);
-      }
-      else {
-        await provenStage(record, journal);
-        await exact(journal.stagePath, receipt, record);
-        await rename(record, journal, journal.stagePath, record.targetPath, 'install-replacement', self, async () => {
-          await provenStage(record, journal);
-          ensure(await absent(record.targetPath), 'Replacement destination changed.', 'recovery-required');
-        });
-      }
-      journal = await save(record, journal, { state: 'replacement-installed' });
-    }
+    if (['staged', 'prior-retained'].includes(journal.state)) journal = await replace(record, journal, self);
     if (journal.state === 'replacement-installed') {
       await exact(record.targetPath, receipt, record);
       journal = await save(record, journal, { state: 'awaiting-health', deadline: clock() + 60000 });
@@ -468,7 +492,7 @@ function createTransaction({ native = createNativeAdapter(), clock = Date.now, c
     if (journal.state === 'held') return { state: 'held', message: journal.reason === 'incompatible-recovery' ? 'The new app opened the existing profile. Both bundles are retained; compatibility must be checked before recovery.' : 'The update is held. No live app is stopped and profile files are preserved. Use the installer to inspect recovery.' };
     return { state: journal.state, message: 'An HQ update is awaiting startup health. Profile files remain in place.' };
   }
-  return { native, state, read, save, prepare, admit, checkRoom, abandon, activate, requestLaunch, registerLaunch, acknowledge, reconcileHealth, recover, hold, verifyIdentity, publicRecovery, journalFile, healthFile };
+  return { native, state, read, save, prepare, admit, checkRoom, replacedNothing, abandon, activate, requestLaunch, registerLaunch, acknowledge, reconcileHealth, recover, hold, verifyIdentity, publicRecovery, journalFile, healthFile };
 }
 async function isCandidateRetained(stateRoot, acceptedId, options = {}) {
   absolute(stateRoot, 'state root');
@@ -488,6 +512,7 @@ async function isCandidateRetained(stateRoot, acceptedId, options = {}) {
   ensure(names.length <= MAX_RETAINED_OPERATIONS && names.every(name => /^[a-f0-9]{32}\.json$/.test(name)), 'Retention metadata needs inspection.', 'recovery-required');
   for (const name of names) references.push(await optionalJson(path.join(history, name), { fs: io }));
   for (const value of references) ensure(value && value.schemaVersion === 1 && typeof value.candidate?.candidateId === 'string' && /^[a-f0-9]{64}$/.test(value.candidate.candidateId), 'Retention metadata is incomplete.', 'recovery-required');
-  return references.some(value => value.candidate.candidateId === acceptedId);
+  // An update that ended before the new app ever started needs its download for nothing. That may even be damaged.
+  return references.some(value => value.candidate.candidateId === acceptedId && !(value.state === 'restored' && value.launchAttempted === false));
 }
 module.exports = { createTransaction, validateJournal, validateHealth, binding, paths, isCandidateRetained, MAX_RETAINED_OPERATIONS };

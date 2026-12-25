@@ -280,6 +280,18 @@ test('retention guard protects active and historical candidates and rejects malf
   await assert.rejects(isCandidateRetained(f.record.stateRoot, 'f'.repeat(64)), { code: 'recovery-required' });
 });
 
+test('the download of an update that ended before the new app ever started is not kept, so it can be downloaded again', async t => {
+  const f = await fixture(t);
+  await f.writeRecord();
+  await f.prepare();
+  assert.equal(await isCandidateRetained(f.record.stateRoot, f.candidate.candidateId), true);
+  const ended = await f.locked(() => f.engine.abandon(f.record));
+  assert.equal(await isCandidateRetained(f.record.stateRoot, f.candidate.candidateId), false);
+  await fs.mkdir(path.join(f.record.stateRoot, 'history'));
+  await fs.rename(path.join(f.record.stateRoot, 'transaction.json'), path.join(f.record.stateRoot, 'history', `${ended.operationId}.json`));
+  assert.equal(await isCandidateRetained(f.record.stateRoot, f.candidate.candidateId), false);
+});
+
 test('retention guard protects the bundle an accepted installation names, until its consent is gone', async t => {
   const f = await fixture(t);
   const consent = path.join(f.record.stateRoot, 'scheduled.json');

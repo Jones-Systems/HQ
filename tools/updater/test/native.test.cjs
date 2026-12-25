@@ -8,7 +8,6 @@ const { EventEmitter } = require('node:events');
 const { createNativeAdapter } = require('../native.cjs');
 const { fixture, identity, fakeApp, writeBundle, fastFs } = require('./fixtures.cjs');
 const { run, getContext } = require('../bootstrap.cjs');
-const { runHelper } = require('../helper.cjs');
 const { receiptOf, atomicWrite, readJson, digest } = require('../contract.cjs');
 
 const inventoryPath = path.resolve(__dirname, '../process-inventory');
@@ -544,16 +543,22 @@ test('HQ-REV-001 existing nonce-less consent is consumed only by its exact prepa
   await assert.rejects(fs.stat(filename), { code: 'ENOENT' });
 });
 
-async function resumePartialThroughBootstrap(f, partial) {
+/** The next start: the update had its one try, so it ends, the installed app opens, and what was copied stays as it is. */
+async function startAfterPartial(f, partial) {
   await f.writeRecord();
   f.processes.clear();
   f.setSelf(identity(path.join(f.record.targetPath, 'Contents/MacOS', f.record.appName), 401));
-  const handoff = await run({ app: fakeApp(f.record.appName), bundlePath: f.record.targetPath, adapters: { ...f.adapters, argv: [], environment: {} }, importMain: async () => assert.fail('partial preparation imported main') });
-  assert.equal(handoff.state, 'handoff');
-  assert.equal(handoff.operationId, partial.operationId);
-  f.processes.clear();
-  f.setSelf(f.helperIdentity);
-  return runHelper({ record: f.record, operationId: partial.operationId, adapters: f.adapters });
+  const stage = await fs.stat(partial.stagePath, { bigint: true });
+  let imported = false;
+  assert.equal((await run({ app: fakeApp(f.record.appName), bundlePath: f.record.targetPath, adapters: { ...f.adapters, argv: [], environment: {} }, importMain: async () => { imported = true; } })).state, 'running');
+  assert.equal(imported, true);
+  assert.equal(f.calls.some(call => call[0] === 'spawnHelper'), false);
+  await getContext().dispose();
+  assert.equal((await fs.stat(partial.stagePath, { bigint: true })).ino, stage.ino);
+  await assert.rejects(fs.stat(partial.failedPath), { code: 'ENOENT' });
+  const ended = await f.engine.read(f.record);
+  assert.equal(ended.state, 'restored');
+  assert.equal(ended.operationId, partial.operationId);
 }
 
 for (const metadata of ['build-receipt.json', 'package.json']) test(`HQ-REV-004 truncated ${metadata} recovers through ordinary bootstrap`, async t => {
@@ -569,21 +574,13 @@ for (const metadata of ['build-receipt.json', 'package.json']) test(`HQ-REV-004 
   await f.prepare();
   await assert.rejects(f.activate(), /interrupted metadata copy/);
   const partial = await f.engine.read(f.record);
-  const recovered = await resumePartialThroughBootstrap(f, partial);
-  assert.equal(recovered.state, 'restored');
-  assert.equal(recovered.operationId, partial.operationId);
-  assert.equal(await fs.readFile(path.join(recovered.failedPath, 'Contents/Resources/app', metadata), 'utf8'), '{"interrupted":');
+  await startAfterPartial(f, partial);
+  assert.equal(await fs.readFile(path.join(partial.stagePath, 'Contents/Resources/app', metadata), 'utf8'), '{"interrupted":');
   assert.deepEqual(await native.verifyBundle(f.record.targetPath, f.prior), f.prior);
-  f.processes.clear();
-  f.setSelf(identity(path.join(f.record.targetPath, 'Contents/MacOS', f.record.appName), 402));
-  let imported = false;
-  assert.equal((await run({ app: fakeApp(f.record.appName), bundlePath: f.record.targetPath, adapters: { ...f.adapters, argv: [], environment: {} }, importMain: async () => { imported = true; } })).state, 'running');
-  assert.equal(imported, true);
-  await getContext().dispose();
   assert.equal(await fs.readFile(path.join(f.record.userData, 'untouched.data'), 'utf8'), 'synthetic profile bytes');
 });
 
-test('HQ-REV-004 uncertain metadata I/O remains held through ordinary bootstrap', async t => {
+test('HQ-REV-004 uncertain metadata I/O of a partial stage neither moves it nor stops ordinary bootstrap', async t => {
   const f = await fixture(t);
   let unavailable = null;
   const failure = Object.assign(new Error('metadata read unavailable'), { code: 'EIO' });
@@ -602,11 +599,7 @@ test('HQ-REV-004 uncertain metadata I/O remains held through ordinary bootstrap'
   await assert.rejects(f.activate(), /interrupted metadata copy/);
   const partial = await f.engine.read(f.record);
   unavailable = path.join(partial.stagePath, 'Contents/Resources/app/build-receipt.json');
-  const stage = await fs.stat(partial.stagePath, { bigint: true });
-  await assert.rejects(resumePartialThroughBootstrap(f, partial), error => error === failure);
-  assert.equal((await fs.stat(partial.stagePath, { bigint: true })).ino, stage.ino);
-  assert.equal((await f.engine.read(f.record)).state, 'prepared');
-  await assert.rejects(fs.stat(partial.failedPath), { code: 'ENOENT' });
+  await startAfterPartial(f, partial);
   assert.deepEqual(await native.verifyBundle(f.record.targetPath, f.prior), f.prior);
 });
 
@@ -728,8 +721,9 @@ test('HQ-REV-005 the created stage identity is rechecked immediately before inst
   const journal = await f.engine.read(f.record);
   assert.equal(journal.state, 'prior-retained');
   assert.equal(await fs.readFile(path.join(journal.stagePath, 'foreign.data'), 'utf8'), 'preserve unowned ready stage');
-  assert.deepEqual(await f.native.verifyBundle(journal.priorPath, f.prior), f.prior);
-  await assert.rejects(fs.stat(f.record.targetPath), { code: 'ENOENT' });
+  // The run that set the installed app aside puts it back, whatever it found in the new one's place.
+  assert.deepEqual(await f.native.verifyBundle(f.record.targetPath, f.prior), f.prior);
+  await assert.rejects(fs.stat(journal.priorPath), { code: 'ENOENT' });
   await assert.rejects(fs.stat(journal.failedPath), { code: 'ENOENT' });
   assert.equal(f.calls.some(call => call[0] === 'launch'), false);
 });
