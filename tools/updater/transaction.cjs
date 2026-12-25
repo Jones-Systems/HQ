@@ -468,8 +468,11 @@ async function isCandidateRetained(stateRoot, acceptedId, options = {}) {
   const { optionalJson } = require('./contract.cjs');
   await assertNoSymlink(stateRoot, { fs: io });
   const references = [];
-  const active = await optionalJson(path.join(stateRoot, 'transaction.json'), { fs: io });
-  if (active !== null) references.push(active);
+  // An accepted installation (scheduled.json) names its bundle before any transaction does.
+  for (const name of ['transaction.json', 'scheduled.json']) {
+    const active = await optionalJson(path.join(stateRoot, name), { fs: io });
+    if (active !== null) references.push(active);
+  }
   const history = path.join(stateRoot, 'history');
   let names;
   try { await assertNoSymlink(history, { fs: io }); names = await io.readdir(history); } catch (error) { if (error.code !== 'ENOENT') throw error; names = []; }

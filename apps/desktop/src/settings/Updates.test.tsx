@@ -323,6 +323,22 @@ it('confirms a finished check with a toast that names the version', async () => 
   await waitFor(() => expect(store.getSnapshot()).toEqual([expect.objectContaining({ tone: 'success', title: 'HQ 1.1.0 is available' })]));
 });
 
+it('does not say there is no update when the check finds the one already downloaded', async () => {
+  const fixture = bridge(status({ phase: 'ready', candidate }));
+  const store = renderWithToasts(fixture.port);
+  await screen.findByText('Version 1.0.0');
+  fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+  await waitFor(() => expect(store.getSnapshot()).toEqual([expect.objectContaining({ title: 'HQ 1.1.0 is ready to install' })]));
+});
+
+it('says a finished download is ready instead of saying it started', async () => {
+  const fixture = bridge(status({ phase: 'available', candidate }));
+  fixture.port.download.mockResolvedValue(success(status({ phase: 'ready', candidate })));
+  const store = renderWithToasts(fixture.port);
+  fireEvent.click(await screen.findByRole('button', { name: 'Download update' }));
+  await waitFor(() => expect(store.getSnapshot()).toEqual([expect.objectContaining({ title: 'HQ 1.1.0 is ready to install' })]));
+});
+
 it('reports a failed check once, in the panel, with what happened and a Retry that repeats only the check', async () => {
   const fixture = bridge();
   fixture.port.check.mockResolvedValueOnce({ ok: false, code: 'network', status: status() });
@@ -351,6 +367,19 @@ it('does not offer Retry for a failed download and never repeats it on its own',
   expect(within(notice).queryByRole('button', { name: 'Retry' })).toBeNull();
   expect(store.getSnapshot()).toEqual([]);
   expect(fixture.port.download).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ['integrity', 'available', 'The downloaded update did not pass validation. Download it again.'],
+  ['unverified', 'ready', 'HQ could not check the update just now. Your download was kept. Try again.'],
+] as const)('says whether to download again after a failed installation request (%s)', async (code, phase, message) => {
+  const fixture = bridge(status({ phase: 'ready', candidate }));
+  fixture.port.schedule.mockResolvedValue({ ok: false, code, status: status({ phase, candidate, error: { code, message } }) });
+  render(<Updates port={fixture.port} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Install on next launch' }));
+  const notice = (await screen.findByText('Update action failed')).closest('[role=alert]')!;
+  expect(notice.textContent).toContain(message);
+  expect(screen.getByRole('button', { name: phase === 'ready' ? 'Install on next launch' : 'Download update' })).toBeTruthy();
 });
 
 it('marks a lost result as unconfirmed in the panel with a status refresh instead of a retry', async () => {

@@ -3,7 +3,7 @@ import { verifyNativeBundle, type BundleVerifier } from './archive.js';
 import { REPOSITORY_URL, UpdateFailure, closed, contract, object } from './contract.js';
 import { checkCompatibility, discover, type DiscoveredCandidate, type DiscoveryOptions } from './discovery.js';
 import { verifyProvenance, type ProvenanceVerifier } from './provenance.js';
-import { createUpdateStorage, type SavedState, type UpdateStorage } from './storage.js';
+import { createUpdateStorage, isDamaged, type SavedState, type UpdateStorage } from './storage.js';
 import { nodeTransport, type Transport } from './transport.js';
 
 export interface UpdateClock {
@@ -37,11 +37,19 @@ const messages: Readonly<Record<UpdateErrorCode, string>> = {
   'rate-limited': 'The update service is busy. The next automatic check has been delayed.',
   provenance: 'The release could not be authenticated. Nothing was scheduled.',
   integrity: 'The downloaded update did not pass validation. Download it again.',
+  unverified: 'HQ could not check the update just now. Try again.',
   incompatible: 'This update is not compatible with this installation.',
   space: 'There is not enough free space to prepare the update.',
   cancelled: 'The download was cancelled.', permission: 'The updater cannot access its own update storage.',
   'recovery-required': 'Update recovery needs attention. Your current session remains open.',
 };
+/** Says what became of the download, which decides what the person can do next. */
+function explain(code: UpdateErrorCode, action?: string, downloadKept = false): string {
+  if (code === 'integrity' && action === 'check') return 'The details of the latest update did not pass validation. Try again later.';
+  if (code === 'unverified' && downloadKept) return 'HQ could not check the update just now. Your download was kept. Try again.';
+  if (code === 'unverified' && action === 'download') return 'HQ could not check the download, so it was not kept. Download it again.';
+  return messages[code];
+}
 const defaultClock: UpdateClock = {
   now: () => Date.now(), random: () => Math.random(),
   setTimeout: (callback, milliseconds) => { const timer = setTimeout(callback, milliseconds); timer.unref(); return timer; },
@@ -70,6 +78,8 @@ export function createUpdateHost(options: UpdateHostOptions) {
   let candidate: DiscoveredCandidate | null = null, prepared: PreparedCandidate | null = null, scheduled = false;
   let lastCheckedAt: string | null = null, nextCheckAt: string | null = null;
   let progress: UpdateStatus['progress'] = null, error: UpdateStatus['error'] = null;
+  /** An installation request ended without a known result. HQ settles it when it next starts; nothing else here may clear it. */
+  let uncertain = false;
   let disposed = false, started = false, initialized: Promise<void> | null = null, initializationFailed = false;
   let timer: unknown = null, failures = 0, persistence = Promise.resolve();
   let operation: { kind: 'check' | 'download' | 'schedule' | 'cancelScheduled'; controller: AbortController; done: Promise<UpdateResult> } | null = null;
@@ -95,11 +105,16 @@ export function createUpdateHost(options: UpdateHostOptions) {
     if (object(value) && typeof value.code === 'string' && Object.hasOwn(messages, value.code)) return value.code as UpdateErrorCode;
     if (object(value) && ['EACCES', 'EPERM'].includes(String(value.code))) return 'permission';
     if (object(value) && value.code === 'ENOSPC') return 'space';
-    return 'integrity';
+    return isDamaged(value) ? 'integrity' : 'unverified';
   }
-  function fail(code: UpdateErrorCode): UpdateResult {
-    error = { code, message: messages[code] };
-    phase = code === 'recovery-required' ? 'held' : 'error';
+  /** Where the known update stands when nothing is running. */
+  function restingPhase(): UpdateStatus['phase'] { return uncertain ? 'held' : scheduled ? 'scheduled' : prepared ? 'ready' : candidate ? 'available' : 'idle'; }
+  function fail(code: UpdateErrorCode, message = messages[code]): UpdateResult {
+    const held = uncertain;
+    uncertain ||= code === 'recovery-required';
+    if (!held) error = { code, message };
+    // A failed action does not undo an update already found or prepared: it stays usable beside the error.
+    phase = uncertain || candidate && !initializationFailed ? restingPhase() : 'error';
     progress = null;
     emit();
     return result(code);
@@ -117,7 +132,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
   }
   function scheduleCheck(initial = false): void {
     clearTimer();
-    if (!started || disposed || !supported || initializationFailed || recovery || scheduled || !preferences.automaticChecks) return;
+    if (!started || disposed || !supported || initializationFailed || recovery || uncertain || scheduled || !preferences.automaticChecks) return;
     const base = initial ? 30000 : failures ? Math.min(6 * 60 * 60 * 1000, 60000 * 2 ** Math.min(failures, 9)) : 6 * 60 * 60 * 1000;
     const milliseconds = base + Math.floor(Math.max(0, Math.min(1, clock.random())) * (initial ? 60000 : base / 6));
     nextCheckAt = new Date(clock.now() + milliseconds).toISOString();
@@ -142,9 +157,15 @@ export function createUpdateHost(options: UpdateHostOptions) {
       if (value.candidate !== null) {
         if (!closed(value.candidate, ['candidateId', 'manifest', 'manifestHash', 'archiveURL', 'bundle'])) throw new UpdateFailure('integrity');
         const manifest = contract.validateManifest(value.candidate.manifest);
-        checkCompatibility(manifest, installed!, record!, architecture as UpdateArchitecture);
-        if (typeof value.candidate.manifestHash !== 'string' || !/^[a-f0-9]{64}$/.test(value.candidate.manifestHash) || value.candidate.candidateId !== contract.candidateId(manifest) || value.candidate.archiveURL !== `${REPOSITORY_URL}/releases/download/${encodeURIComponent(manifest.releaseTag)}/${manifest.archive.name}`) throw new UpdateFailure('integrity');
+        // An update saved before this build was installed is spent, whether or not this build could have taken it.
         if (manifest.buildSequence <= installed!.buildSequence) return;
+        try { checkCompatibility(manifest, installed!, record!, architecture as UpdateArchitecture); }
+        catch (error) {
+          // This installation can never take it, so it is as good as spent. One that is scheduled still needs attention.
+          if (!value.scheduled && failureCode(error) === 'incompatible') return;
+          throw error;
+        }
+        if (typeof value.candidate.manifestHash !== 'string' || !/^[a-f0-9]{64}$/.test(value.candidate.manifestHash) || value.candidate.candidateId !== contract.candidateId(manifest) || value.candidate.archiveURL !== `${REPOSITORY_URL}/releases/download/${encodeURIComponent(manifest.releaseTag)}/${manifest.archive.name}`) throw new UpdateFailure('integrity');
         candidate = { ...value.candidate, manifest } as unknown as DiscoveredCandidate;
       }
       if (value.prepared !== null) {
@@ -160,7 +181,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
   function run(kind: NonNullable<typeof operation>['kind'], work: (signal: AbortSignal) => Promise<void>): Promise<UpdateResult> {
     if (operation) return Promise.resolve(result('busy'));
     const controller = new AbortController();
-    const deadline = clock.setTimeout(() => controller.abort(new UpdateFailure('network')), kind === 'download' ? 10 * 60 * 1000 : 60000);
+    const deadline = clock.setTimeout(() => controller.abort(new UpdateFailure(kind === 'schedule' ? 'unverified' : 'network')), kind === 'download' ? 10 * 60 * 1000 : 60000);
     const current = { kind, controller, done: Promise.resolve(result()) };
     operation = current;
     current.done = (async () => {
@@ -169,10 +190,12 @@ export function createUpdateHost(options: UpdateHostOptions) {
         if (controller.signal.aborted && (kind === 'check' || kind === 'download')) throw controller.signal.reason;
         return result();
       } catch (value) {
-        const code = controller.signal.aborted ? controller.signal.reason instanceof UpdateFailure ? controller.signal.reason.code : 'cancelled' : failureCode(value);
+        // An uncertain installation stays uncertain, even when the deadline or a cancellation came first.
+        const own = failureCode(value), reason = controller.signal.reason;
+        const code = own === 'recovery-required' || !controller.signal.aborted ? own : reason instanceof UpdateFailure ? reason.code : 'cancelled';
         if (kind === 'check') failures++;
-        if (code === 'cancelled') { phase = prepared ? 'ready' : candidate ? 'available' : 'idle'; progress = null; error = null; emit(); return result('cancelled'); }
-        return fail(code);
+        if (code === 'cancelled') { phase = restingPhase(); progress = null; error = null; emit(); return result('cancelled'); }
+        return fail(code, explain(code, kind, prepared !== null || object(value) && value.downloadKept === true));
       } finally {
         clock.clearTimeout(deadline);
         if (operation === current) operation = null;
@@ -197,11 +220,19 @@ export function createUpdateHost(options: UpdateHostOptions) {
       await pending.done;
       return result();
     }
-    if (recovery || error?.code === 'recovery-required') return result('recovery-required');
+    if (recovery || uncertain) return result('recovery-required');
     if (route === 'preferences') {
       const previous = preferences;
       preferences = { ...(params as UpdatePreferences) };
-      try { await persist(); } catch (value) { preferences = previous; return fail(failureCode(value)); }
+      try { await persist(); }
+      catch (value) {
+        preferences = previous;
+        // Only the setting is in doubt, never an installation; whatever is running goes on.
+        const failed = failureCode(value), code = failed === 'recovery-required' ? 'permission' : failed;
+        if (!operation) return fail(code);
+        error = { code, message: messages[code] };
+        emit(); return result(code);
+      }
       scheduleCheck(true); emit(); return result();
     }
     if (operation) return result('busy');
@@ -219,12 +250,12 @@ export function createUpdateHost(options: UpdateHostOptions) {
     if (scheduled) return result('busy');
     if (route === 'check') return run('check', async signal => {
       phase = 'checking'; error = null; progress = null; clearTimer(); emit();
-      const found = await (options.adapters?.discover ?? discover)({ installed: installed!, record: record!, architecture: architecture as UpdateArchitecture, transport: options.adapters?.transport ?? nodeTransport, verify, cachePath: storage!.trustCache, signal });
+      const found = await (options.adapters?.discover ?? discover)({ installed: installed!, record: record!, known: candidate, architecture: architecture as UpdateArchitecture, transport: options.adapters?.transport ?? nodeTransport, verify, cachePath: storage!.trustCache, signal });
       if (signal.aborted) throw signal.reason;
       if (prepared && found?.candidateId !== prepared.candidateId) { await storage!.discard(prepared); prepared = null; }
       candidate = found; lastCheckedAt = new Date(clock.now()).toISOString(); failures = 0;
       await persist();
-      phase = prepared ? 'ready' : candidate ? 'available' : 'idle'; emit();
+      phase = restingPhase(); emit();
     });
     if (!candidate || (params as { candidateId: string }).candidateId !== candidate.candidateId) return result('stale-candidate');
     if (route === 'download') {
@@ -234,7 +265,7 @@ export function createUpdateHost(options: UpdateHostOptions) {
         phase = 'downloading'; error = null; progress = { received: 0, total: selected.manifest.archive.size }; emit();
         let lastProgress = clock.now();
         const value = await storage!.prepare(selected, signal, received => {
-          progress = { received, total: selected.manifest.archive.size };
+          phase = 'downloading'; progress = { received, total: selected.manifest.archive.size };
           if (clock.now() - lastProgress >= 100 || received === selected.manifest.archive.size) { lastProgress = clock.now(); emit(); }
         }, () => { phase = 'verifying'; emit(); });
         if (signal.aborted) { await storage!.discard(value); throw signal.reason; }
@@ -247,13 +278,18 @@ export function createUpdateHost(options: UpdateHostOptions) {
       if (!prepared) return result('invalid');
       const selected = prepared, discovered = candidate;
       return run('schedule', async signal => {
-        await storage!.validatePrepared(selected, discovered, signal);
+        try { await storage!.validatePrepared(selected, discovered, signal); }
+        catch (value) {
+          // A damaged copy never becomes valid again; drop it so the update can be downloaded afresh.
+          if (!signal.aborted && isDamaged(value)) { await storage!.discard(selected); prepared = null; await persist(); }
+          throw value;
+        }
         if (signal.aborted) throw signal.reason;
         try {
           await options.schedule(selected);
           scheduled = true;
           await persist();
-        } catch { throw new UpdateFailure('recovery-required'); }
+        } catch (value) { throw object(value) && value.nothingScheduled === true ? value : new UpdateFailure('recovery-required'); }
         phase = 'scheduled'; error = null; clearTimer(); emit();
       });
     }

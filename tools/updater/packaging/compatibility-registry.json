@@ -182,7 +182,7 @@
         "packages/contracts/src/updates.ts"
       ],
       "reason": "Updater-owned external records and profile binding types; persisted profile layout is registered separately.",
-      "sha256": "9f8a0f39819b982250c184e86e172433de7a3f930d35f3b2a2f39888fa3fa026"
+      "sha256": "2f580d36221bb3805909ca62a8784e7a213cb78d10b2fdf058ad9670ca390c86"
     },
     {
       "id": "updater-external-state",
@@ -190,7 +190,7 @@
         "apps/desktop/electron/updates"
       ],
       "reason": "Downloads, extraction and updater records live outside userData/sessionData; no profile migration authority.",
-      "sha256": "7dcc0e25518f3eadc115d77c59a665746db1bc23461b3f64c3db00b7d780b2c3"
+      "sha256": "a3b0d42e481c354db4911f2b66cb0000d08d32e257d2db303aacc6659db423ec"
     },
     {
       "id": "desktop-browser-preview",

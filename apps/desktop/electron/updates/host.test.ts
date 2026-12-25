@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import type { PreparedCandidate } from '@hq/contracts/updates';
 import { createUpdateHost, type UpdateClock } from './host.js';
-import { candidate, installed, installation, manifest } from './fixtures.test-support.js';
+import { candidate, installed, installation, manifest, publication } from './fixtures.test-support.js';
 import type { SavedState, UpdateStorage } from './storage.js';
 import { UpdateFailure } from './contract.js';
 
@@ -40,6 +40,18 @@ it('keeps an unconfigured or non-macOS host inert without touching storage or th
     expect(await host.call('check', {})).toMatchObject({ ok: false, code: 'unavailable' });
   }
   expect(storage.initialize).not.toHaveBeenCalled(); expect(transport).not.toHaveBeenCalled();
+});
+it('keeps a finished download when the newest releases all belong to the other channel', async () => {
+  const f = fixture(), release = publication();
+  const host = createUpdateHost({ installed: installed(), record: f.record, schedule: f.schedule, cancelScheduled: f.cancelScheduled, platform: 'darwin', architecture: 'arm64', adapters: { storage: f.storage, transport: release.get, verifyProvenance: async () => {}, clock: f.clock } });
+  hosts.push(host);
+  await host.call('check', {});
+  const { candidateId } = host.status().candidate!;
+  expect(await host.call('download', { candidateId })).toMatchObject({ ok: true, status: { phase: 'ready' } });
+  release.releases.splice(0, 1, ...Array.from({ length: 20 }, () => ({ ...release.releases[0]!, prerelease: false })));
+  expect(await host.call('check', {})).toMatchObject({ ok: true, status: { phase: 'ready', candidate: { candidateId } } });
+  expect(f.storage.discard).not.toHaveBeenCalled();
+  expect(await host.call('schedule', { candidateId })).toMatchObject({ ok: true, status: { phase: 'scheduled' } });
 });
 it('requires consent for the exact current candidate and keeps scheduling cancellable without ending the session', async () => {
   const f = fixture();
@@ -118,4 +130,163 @@ it('holds ambiguous scheduling failures instead of blindly scheduling again', as
   expect(await f.host.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: false, code: 'recovery-required', status: { phase: 'held' } });
   expect(await f.host.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: false, code: 'recovery-required' });
   expect(f.schedule).toHaveBeenCalledOnce();
+});
+it.each(['schedule', 'cancelScheduled'] as const)('stays held when %s ends uncertain after its deadline passed', async route => {
+  const f = fixture();
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });
+  if (route === 'cancelScheduled') await f.host.call('schedule', { candidateId: f.selected.candidateId });
+  let lose!: () => void;
+  const uncertain = new Promise<void>((_resolve, reject) => { lose = () => reject(Error('unknown durable result')); });
+  f[route].mockImplementationOnce(() => uncertain);
+  const pending = f.host.call(route, route === 'schedule' ? { candidateId: f.selected.candidateId } : {});
+  await vi.waitFor(() => expect(f[route]).toHaveBeenCalledOnce());
+  for (const timer of [...f.timers.values()].filter(timer => timer.milliseconds === 60000)) timer.callback();
+  lose();
+  expect(await pending).toMatchObject({ ok: false, code: 'recovery-required', status: { phase: 'held', error: { code: 'recovery-required' } } });
+  expect(await f.host.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: false, code: 'recovery-required' });
+  expect(f[route]).toHaveBeenCalledOnce();
+});
+it('keeps a scheduled installation and its cancellation when a setting cannot be saved', async () => {
+  const f = fixture();
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });
+  await f.host.call('schedule', { candidateId: f.selected.candidateId });
+  for (const failure of [{ code: 'ENOSPC' }, { code: 'EIO', unknownEffect: true }]) {
+    f.storage.write.mockRejectedValueOnce(Object.assign(Error('not saved'), failure));
+    expect(await f.host.call('preferences', { automaticChecks: false, backgroundDownload: false })).toMatchObject({ ok: false, status: { phase: 'scheduled', preferences: { automaticChecks: true } } });
+  }
+  expect(await f.host.call('cancelScheduled', {})).toMatchObject({ ok: true, status: { phase: 'ready' } });
+});
+it('keeps a running download and its progress when a setting cannot be saved', async () => {
+  const f = fixture();
+  await f.host.call('check', {});
+  let finish!: () => void;
+  const waiting = new Promise<void>(resolve => { finish = resolve; });
+  const prepare = f.storage.prepare.getMockImplementation()!;
+  f.storage.prepare.mockImplementationOnce(async (value, signal, progress, verifying) => { progress(1); await waiting; return prepare(value, signal, progress, verifying); });
+  const download = f.host.call('download', { candidateId: f.selected.candidateId });
+  await vi.waitFor(() => expect(f.host.status().progress).toMatchObject({ received: 1 }));
+  f.storage.write.mockRejectedValueOnce(Object.assign(Error('full'), { code: 'ENOSPC' }));
+  const failed = await f.host.call('preferences', { automaticChecks: false, backgroundDownload: false });
+  finish();
+  expect(failed).toMatchObject({ ok: false, code: 'space', status: { phase: 'downloading', progress: { received: 1 } } });
+  expect(await download).toMatchObject({ ok: true, status: { phase: 'ready' } });
+});
+it('keeps a verified download installable after a later check cannot reach the service', async () => {
+  const f = fixture();
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });
+  f.discover.mockRejectedValueOnce(new UpdateFailure('network'));
+  expect(await f.host.call('check', {})).toMatchObject({ ok: false, code: 'network', status: { phase: 'ready', error: { code: 'network' } } });
+  expect(await f.host.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: true, status: { phase: 'scheduled', error: null } });
+});
+it('offers the download again after a prepared copy no longer passes validation', async () => {
+  const f = fixture();
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });
+  f.storage.validatePrepared.mockRejectedValueOnce(Object.assign(Error('missing'), { code: 'ENOENT' }));
+  expect(await f.host.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: false, code: 'integrity', status: { phase: 'available' } });
+  expect(f.storage.discard).toHaveBeenCalledOnce(); expect(f.schedule).not.toHaveBeenCalled();
+  expect(await f.host.call('download', { candidateId: f.selected.candidateId })).toMatchObject({ ok: true, status: { phase: 'ready' } });
+  expect(f.storage.prepare).toHaveBeenCalledTimes(2);
+});
+it('starts normally when a signed build was installed over a saved unsigned update', async () => {
+  const f = fixture();
+  await f.host.call('check', {});
+  const signed = { ...installed(), buildSequence: 3, signingPolicy: { schemaVersion: 1, mode: 'developer-id', teamId: '2CUPSQS986', identifier: 'org.jones-systems.hq.local', hardenedRuntime: true, secureTimestamp: true, notarized: true, stapled: true } } as const;
+  const upgraded = createUpdateHost({ installed: signed, record: { ...f.record, installed: signed }, schedule: f.schedule, cancelScheduled: f.cancelScheduled, platform: 'darwin', architecture: 'arm64', adapters: { storage: f.storage, discover: f.discover, clock: f.clock } });
+  hosts.push(upgraded);
+  expect(await upgraded.call('status', {})).toMatchObject({ ok: true, status: { phase: 'idle', candidate: null, error: null } });
+});
+it('lets a signed build check and change settings over a newer saved unsigned update, and never installs that one', async () => {
+  const f = fixture();
+  const newer = candidate(manifest({ buildSequence: 3, runId: '3', sourceSha: '1'.repeat(40) }));
+  f.discover.mockResolvedValueOnce(newer);
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: newer.candidateId });
+  const signed = { ...installed(), buildSequence: 2, signingPolicy: { schemaVersion: 1, mode: 'developer-id', teamId: '2CUPSQS986', identifier: 'org.jones-systems.hq.local', hardenedRuntime: true, secureTimestamp: true, notarized: true, stapled: true } } as const;
+  const over = () => {
+    const host = createUpdateHost({ installed: signed, record: { ...f.record, installed: signed }, schedule: f.schedule, cancelScheduled: f.cancelScheduled, platform: 'darwin', architecture: 'arm64', adapters: { storage: f.storage, discover: f.discover, clock: f.clock } });
+    hosts.push(host); return host;
+  };
+  const upgraded = over();
+  expect(await upgraded.call('status', {})).toMatchObject({ ok: true, status: { phase: 'idle', candidate: null, error: null } });
+  expect(await upgraded.call('schedule', { candidateId: newer.candidateId })).toMatchObject({ ok: false, code: 'stale-candidate' });
+  expect(await upgraded.call('preferences', { automaticChecks: false, backgroundDownload: false })).toMatchObject({ ok: true });
+  f.discover.mockRejectedValueOnce(new UpdateFailure('incompatible'));
+  expect(await upgraded.call('check', {})).toMatchObject({ ok: false, code: 'incompatible' });
+  expect(f.schedule).not.toHaveBeenCalled();
+});
+it('does not set aside an incompatible update whose installation is still scheduled', async () => {
+  const f = fixture();
+  const newer = candidate(manifest({ buildSequence: 3, runId: '3', sourceSha: '1'.repeat(40) }));
+  f.discover.mockResolvedValueOnce(newer);
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: newer.candidateId }); await f.host.call('schedule', { candidateId: newer.candidateId });
+  const signed = { ...installed(), buildSequence: 2, signingPolicy: { schemaVersion: 1, mode: 'developer-id', teamId: '2CUPSQS986', identifier: 'org.jones-systems.hq.local', hardenedRuntime: true, secureTimestamp: true, notarized: true, stapled: true } } as const;
+  const upgraded = createUpdateHost({ installed: signed, record: { ...f.record, installed: signed }, schedule: f.schedule, cancelScheduled: f.cancelScheduled, platform: 'darwin', architecture: 'arm64', adapters: { storage: f.storage, discover: f.discover, clock: f.clock } });
+  hosts.push(upgraded);
+  expect(await upgraded.call('check', {})).toMatchObject({ ok: false, code: 'incompatible' });
+  expect(f.storage.write.mock.lastCall![0]).toMatchObject({ scheduled: true });
+});
+it.each(['schedule', 'cancelScheduled'] as const)('stays held when a setting fails to save after %s ended uncertain', async route => {
+  const f = fixture();
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });
+  if (route === 'cancelScheduled') await f.host.call('schedule', { candidateId: f.selected.candidateId });
+  let full!: () => void;
+  f.storage.write.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { full = () => reject(Object.assign(Error('full'), { code: 'ENOSPC' })); }));
+  const setting = f.host.call('preferences', { automaticChecks: false, backgroundDownload: false });
+  await vi.waitFor(() => expect(full).toBeDefined());
+  f[route].mockRejectedValueOnce(Error('unknown durable result'));
+  expect(await f.host.call(route, route === 'schedule' ? { candidateId: f.selected.candidateId } : {})).toMatchObject({ ok: false, code: 'recovery-required' });
+  full();
+  expect(await setting).toMatchObject({ ok: false, code: 'space', status: { phase: 'held', error: { code: 'recovery-required' }, preferences: { automaticChecks: true } } });
+  const next = candidate(manifest({ buildSequence: 3, runId: '3', sourceSha: '1'.repeat(40) }));
+  f.discover.mockResolvedValue(next);
+  for (const [again, params] of [['schedule', { candidateId: f.selected.candidateId }], ['cancelScheduled', {}], ['check', {}]] as const) expect(await f.host.call(again, params)).toMatchObject({ ok: false, code: 'recovery-required', status: { phase: 'held' } });
+  expect(f[route]).toHaveBeenCalledOnce();
+  expect(f.storage.discard).not.toHaveBeenCalled();
+});
+it('keeps the download for another try when its check does not finish in time', async () => {
+  const f = fixture();
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });
+  f.storage.validatePrepared.mockImplementationOnce((async (_prepared: unknown, _candidate: unknown, signal: AbortSignal) => {
+    await new Promise<void>((_resolve, reject) => signal.addEventListener('abort', () => reject(new UpdateFailure('cancelled')), { once: true }));
+  }) as () => Promise<void>);
+  const pending = f.host.call('schedule', { candidateId: f.selected.candidateId });
+  await vi.waitFor(() => expect(f.storage.validatePrepared).toHaveBeenCalledOnce());
+  for (const timer of [...f.timers.values()].filter(timer => timer.milliseconds === 60000)) timer.callback();
+  expect(await pending).toMatchObject({ ok: false, code: 'unverified', status: { phase: 'ready' } });
+  expect(f.storage.discard).not.toHaveBeenCalled(); expect(f.schedule).not.toHaveBeenCalled();
+  expect(await f.host.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: true, status: { phase: 'scheduled' } });
+});
+it('says what became of the download when an action on it fails', async () => {
+  const f = fixture();
+  const words = async (route: string, failure: object) => {
+    const target = { check: f.discover, download: f.storage.prepare, schedule: f.storage.validatePrepared }[route]!;
+    target.mockRejectedValueOnce(Object.assign(Error('failed'), failure));
+    return (await f.host.call(route, route === 'check' ? {} : { candidateId: f.selected.candidateId })).status.error!.message;
+  };
+  const unchecked = { code: 'EAGAIN', syscall: 'spawn /usr/bin/codesign' };
+  expect(await words('check', unchecked)).toBe('HQ could not check the update just now. Try again.');
+  expect(await words('check', { code: 'integrity' })).toBe('The details of the latest update did not pass validation. Try again later.');
+  await f.host.call('check', {});
+  // A new download that could not be checked is removed; a copy that was already here stays.
+  expect(await words('download', unchecked)).toBe('HQ could not check the download, so it was not kept. Download it again.');
+  expect(await words('download', { ...unchecked, downloadKept: true })).toBe('HQ could not check the update just now. Your download was kept. Try again.');
+  expect(await words('download', { code: 'integrity' })).toBe('The downloaded update did not pass validation. Download it again.');
+  await f.host.call('download', { candidateId: f.selected.candidateId });
+  for (const route of ['schedule', 'check']) expect(await words(route, unchecked)).toBe('HQ could not check the update just now. Your download was kept. Try again.');
+  expect(await words('schedule', { code: 'integrity' })).toBe('The downloaded update did not pass validation. Download it again.');
+});
+it.each([
+  ['has no free process', { code: 'EAGAIN', syscall: 'spawn /usr/bin/codesign' }],
+  ['is missing', { code: 'ENOENT', syscall: 'spawn /usr/bin/codesign' }],
+  ['takes too long', { code: null, killed: true, signal: 'SIGTERM' }],
+  ['needs a developer tool this Mac lacks', { code: 'unverified' }],
+])('keeps the download for another try when its check %s', async (_name, failure) => {
+  const f = fixture();
+  await f.host.call('check', {}); await f.host.call('download', { candidateId: f.selected.candidateId });
+  f.storage.validatePrepared.mockRejectedValueOnce(Object.assign(Error('not checked'), failure));
+  expect(await f.host.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: false, code: 'unverified', status: { phase: 'ready' } });
+  // The last check, just before the installation is accepted, may fail to run too.
+  f.schedule.mockRejectedValueOnce(Object.assign(Error('not checked'), failure, { nothingScheduled: true }));
+  expect(await f.host.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: false, code: 'unverified', status: { phase: 'ready' } });
+  expect(f.storage.discard).not.toHaveBeenCalled();
+  expect(await f.host.call('schedule', { candidateId: f.selected.candidateId })).toMatchObject({ ok: true, status: { phase: 'scheduled', error: null } });
 });
