@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FEATURE_HQ_DRAFT_REQUEST, FEATURE_HQ_REFERENCES, FIXTURE_IDS, PortFailure, createFixtureWorkspace, recordCalls, resetSocialSessions, type SaveDraft } from '../../core';
-import { SocialContent } from '..';
+import { FEATURE_HQ_DRAFT_REQUEST, FEATURE_HQ_REFERENCES, FIXTURE_IDS, PortFailure, createFixtureWorkspace, recordCalls, resetSocialSessions, socialSession, useSocialSession, workspaceSnapshot, type SaveDraft } from '../../core';
+import { BrandManager, SocialContent } from '..';
 
 // Saves whose reply was lost, while the person keeps typing or tries again. Text must never be dropped and one save
 // must never leave two drafts.
@@ -192,6 +192,55 @@ it('a new draft that finishes saving after the person moved on leaves them where
   h.press('Back to all drafts');
   fireEvent.click(await screen.findByRole('button', { name: 'New draft' }));
   expect((await screen.findByLabelText('Title') as HTMLInputElement).value).toBe('');
+});
+
+describe('a new brand whose reply was lost', () => {
+  async function brands() {
+    const fixture = createFixtureWorkspace();
+    const session = socialSession('brands');
+    const port = { ...fixture.port };
+    await session.load(port);
+    function Brands() {
+      const snapshot = workspaceSnapshot(useSocialSession('brands').state.workspace);
+      return snapshot ? <BrandManager session={session} port={port} snapshot={snapshot} /> : null;
+    }
+    render(<Brands />);
+    fireEvent.change(screen.getByLabelText('New brand name'), { target: { value: 'Fernhill Seed Library' } });
+    return {
+      fixture, port, add: () => fireEvent.click(screen.getByRole('button', { name: 'Add brand' })),
+      stored: () => fixture.controls.inspect().brands.filter((brand) => brand.name === 'Fernhill Seed Library'),
+    };
+  }
+
+  it('is found in the workspace and shown as added', async () => {
+    const h = await brands();
+    vi.spyOn(h.port, 'addBrand').mockImplementationOnce(async (name) => { await h.fixture.port.addBrand(name); throw lostReply(); });
+    h.add();
+    expect(await screen.findByText('Added Fernhill Seed Library.')).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Brands' })).getAllByText('Fernhill Seed Library')).toHaveLength(1);
+    expect((screen.getByLabelText('New brand name') as HTMLInputElement).value).toBe('');
+  });
+
+  it('is not added again when the first request arrived before a second try', async () => {
+    const h = await brands();
+    vi.spyOn(h.port, 'addBrand').mockRejectedValueOnce(lostReply());
+    h.add();
+    await screen.findByRole('alert');
+    await h.fixture.port.addBrand('Fernhill Seed Library');
+    h.add();
+    expect(await screen.findByText('Added Fernhill Seed Library.')).toBeTruthy();
+    expect(h.stored()).toHaveLength(1);
+  });
+
+  it('is added on the second try when the first never arrived', async () => {
+    const h = await brands();
+    vi.spyOn(h.port, 'addBrand').mockRejectedValueOnce(lostReply());
+    h.add();
+    await screen.findByRole('alert');
+    h.add();
+    expect(await screen.findByText('Added Fernhill Seed Library.')).toBeTruthy();
+    expect(h.stored()).toHaveLength(1);
+  });
 });
 
 describe('a new draft whose reply was lost, with a service that recognises a repeated save', () => {

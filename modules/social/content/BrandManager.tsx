@@ -1,6 +1,6 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { Button, StatusChip } from '@hq/ui';
-import { DEFAULT_BRAND_ID, LIMITS, checkBrandName, codePoints, portErrorOf, type SocialSession, type SocialWorkspacePort, type WorkspaceSnapshot } from '../core';
+import { DEFAULT_BRAND_ID, LIMITS, PortFailure, checkBrandName, codePoints, portErrorOf, type SocialSession, type SocialWorkspacePort, type WorkspaceSnapshot } from '../core';
 import { errorText } from './actions';
 
 export interface BrandManagerProps {
@@ -12,7 +12,8 @@ export interface BrandManagerProps {
 
 /**
  * Lists brands and adds one (RC-3). The built-in brand is shown as present, never created.
- * Adding is one `addBrand` call followed by one workspace read to show the stored list.
+ * Adding is one `addBrand` call followed by one workspace read to show the stored list. After a lost reply that read
+ * also tells whether the brand was added, and it is made again before a second try, so one brand is not added twice.
  */
 export function BrandManager({ session, port, snapshot, paused }: BrandManagerProps) {
   const id = useId();
@@ -20,6 +21,23 @@ export function BrandManager({ session, port, snapshot, paused }: BrandManagerPr
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** A brand whose reply was lost, and the brands there were before it. */
+  const lost = useRef<{ readonly name: string; readonly known: readonly string[] } | null>(null);
+
+  function added(brand: string) {
+    lost.current = null;
+    setError(null);
+    setName('');
+    setStatus(`Added ${brand}.`);
+  }
+
+  /** Reads the workspace and looks for the brand whose reply was lost; null when it could not be read. */
+  async function lostArrived(): Promise<boolean | null> {
+    await session.load(port);
+    const load = session.getState().workspace;
+    if (load.status !== 'ready') return null;
+    return load.snapshot.brands.some((brand) => brand.name === lost.current?.name && !lost.current.known.includes(brand.id));
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -32,13 +50,19 @@ export function BrandManager({ session, port, snapshot, paused }: BrandManagerPr
     }
     setBusy(true);
     try {
-      const brand = await port.addBrand(checked.value);
-      setError(null);
-      setName('');
-      setStatus(`Added ${brand.name}.`);
+      if (lost.current?.name === checked.value) {
+        const arrived = await lostArrived();
+        if (arrived === null) throw new PortFailure({ kind: 'unavailable' });
+        if (arrived) return added(checked.value);
+      }
+      added((await port.addBrand(checked.value)).name);
       await session.load(port);
     } catch (reason) {
       const portError = portErrorOf(reason);
+      if (portError?.kind === 'unknown') {
+        lost.current = { name: checked.value, known: snapshot.brands.map((brand) => brand.id) };
+        if (await lostArrived()) return added(checked.value);
+      }
       setError(portError ? errorText(portError, 'brand') : 'The brand could not be added.');
     } finally {
       setBusy(false);
