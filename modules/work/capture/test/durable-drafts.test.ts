@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDraftStore, draftScopeNote, DRAFT_SCOPE_NOTE } from '../drafts';
 import { DURABLE_SCHEMA, durableDrafts, registerWorkDurability, resetWorkDurability, type WorkPersistence } from '../../core/durability';
 import { createFixturePlanner } from '../../core/fixtures/adapter';
@@ -49,12 +49,12 @@ describe('device capture drafts', () => {
     expect(drafts.getState().drafts).toEqual([]);
   });
 
-  it('restores across a fresh hub without sending, allocates beyond restored IDs, and persists discard', async () => {
+  it('restores across a fresh hub without sending, gives new drafts their own ID, and persists discard', async () => {
     const env = await setup();
     const p = device([draft('hq-draft-900')]);
     const first = p.open(); await first.ready();
     const added = first.add({ title: 'Second kite' }); await first.settle();
-    expect(Number(added.id.slice(9))).toBeGreaterThan(900);
+    expect(added.id).not.toBe('hq-draft-900');
     expect(first.getState().durability).toBe('saved');
     resetWorkDurability();
     const second = p.open(); await second.ready();
@@ -76,6 +76,24 @@ describe('device capture drafts', () => {
     await Promise.all([a.settle(), b.settle()]);
     expect(one.id).not.toBe(two.id);
     expect(p.disk().drafts).toHaveLength(3);
+  });
+
+  it('gives drafts kept in two windows different IDs, so the file holds both', async () => {
+    const ids: unknown[] = [];
+    for (const title of ['Kite 0', 'Kite 1']) {
+      vi.resetModules(); // Each window runs its own copy of HQ.
+      const [drafts, hub] = [await import('../drafts'), await import('../../core/durability')];
+      const port = createFixturePlanner().port;
+      hub.registerWorkDurability(port, { load: async () => null, save: async () => {} });
+      const store = drafts.createDraftStore({ durableDrafts: hub.durableDrafts(port) });
+      await store.ready();
+      ids.push(store.add({ title }));
+    }
+    expect((ids[0] as { id: string }).id).not.toBe((ids[1] as { id: string }).id);
+    // And both come back after a restart.
+    const both = device(ids).open();
+    await both.ready();
+    expect(both.getState()).toMatchObject({ durability: 'saved', drafts: [{ fields: { title: 'Kite 0' } }, { fields: { title: 'Kite 1' } }] });
   });
 
   it.each([

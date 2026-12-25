@@ -70,6 +70,20 @@ describe('load', () => {
     expect(filled.calls).toEqual([{ route: 'load', params: {} }]);
   });
 
+  it('stays with the document it loaded first: another address has another one', async () => {
+    const { transport, calls, script, stored } = device({ revision: 4, value: { n: 1 } });
+    const persistence = workLocalPersistence(transport);
+    await persistence.load();
+    script('load', { ok: true, value: { binding: 'binding-token-2', revision: 0, value: null } });
+    expect(await failureOf(persistence.load())).toBe('unavailable');
+    expect(await failureOf(persistence.save({ n: 2 }))).toBe('not_loaded');
+    expect(saves(calls)).toEqual([]);
+    // The first document can still be used once it is back.
+    expect(await persistence.load()).toEqual({ n: 1 });
+    await persistence.save({ n: 3 });
+    expect(stored).toEqual({ revision: 5, value: { n: 3 } });
+  });
+
   it('keeps the binding and revision, and sends them with the first save', async () => {
     const { transport, calls } = device({ revision: 4, value: { n: 1 } });
     const persistence = workLocalPersistence(transport);

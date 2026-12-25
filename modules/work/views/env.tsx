@@ -46,19 +46,22 @@ export function useEnv(): ViewEnv {
 const touches = (id: string) => (write: { op: string } & Partial<{ id: string }>) => write.id === id;
 
 /** Optional queue projection consumed when the parent composes the reviewed core. */
-type QueueViewState = WorkState & { queued?: readonly { write: { op: string; id?: string }; state: 'queued' | 'sending' | 'conflict' | 'rejected' }[] };
+type QueueViewState = WorkState & { queued?: readonly { write: { op: string; id?: string }; state: 'queued' | 'sending' | 'conflict' | 'rejected' | 'kept' }[] };
+
+/** The item's first queued write. One found on this device when HQ opened blocks nothing: its notice asks about it. */
+const queuedFor = (state: WorkState, id: string) => (state as QueueViewState).queued?.find((q) => q.state !== 'kept' && touches(id)(q.write));
 
 /** Blocks repeat edits while saving, queued, unconfirmed, or held. */
 export function isPending(state: WorkState, id: string): boolean {
-  return !!state.held || !!(state as QueueViewState).queued?.some((q) => touches(id)(q.write)) || state.pending.some((p) => touches(id)(p.write)) || state.unconfirmed.some((u) => touches(id)(u.write));
+  return !!state.held || !!queuedFor(state, id) || state.pending.some((p) => touches(id)(p.write)) || state.unconfirmed.some((u) => touches(id)(u.write));
 }
 
 /** Labels projected writes without claiming that queued or unknown writes were saved. */
 export function pendingWord(state: WorkState, id: string): string | null {
   if (state.held) return 'Saving paused · held';
   if (state.unconfirmed.some((u) => touches(id)(u.write))) return 'Unconfirmed';
-  const queued = (state as QueueViewState).queued?.find((q) => touches(id)(q.write));
-  if (queued) return ({ queued: 'Queued on this device', sending: 'Sending…', conflict: 'Changed in the Planner while offline', rejected: 'Queued change rejected' })[queued.state];
+  const queued = queuedFor(state, id);
+  if (queued && queued.state !== 'kept') return ({ queued: 'Queued on this device', sending: 'Sending…', conflict: 'Changed in the Planner while offline', rejected: 'Queued change rejected' })[queued.state];
   return state.pending.some((p) => touches(id)(p.write)) ? 'Saving…' : null;
 }
 

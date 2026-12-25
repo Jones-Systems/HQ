@@ -1,17 +1,18 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { animateElement, Button, IconButton, InlineNotice, prefersReducedMotion, StateView, StatusIndicator, type ReferencePort } from '@hq/ui';
 import {
-  areasOf, DEFAULT_SETTINGS, formatClock, HORIZONS, KINDS, MOTIVATIONS, plannerToday, PRIORITIES, STATUS_LABEL, LIMITS,
-  type DateInput, type Horizon, type Item, type ItemKind, type ItemPatch, type Motivation, type Priority, type ReferenceInput,
-  type StepInput, type WorkState, type WorkStore, type WriteOutcome,
+  areasOf, changedElsewhere, DEFAULT_SETTINGS, formatClock, HORIZONS, KINDS, MOTIVATIONS, plannerToday, PRIORITIES, STATUS_LABEL, LIMITS, shownText, TEXT_FIELDS,
+  type DateInput, type Horizon, type Item, type ItemKind, type ItemPatch, type Motivation, type PatchField, type Priority, type ReferenceInput,
+  type StepInput, type TextField, type WorkState, type WorkStore, type WriteOutcome,
 } from '../core';
 import { changeStatus, failureMessage, isTyping, reportWrite } from '../board/actions';
 import type { Feedback } from '../board/feedback';
+import { KeptNotices, QueuedNotice, stuckWrites } from '../board/SyncStatus';
 import { KindIcon } from '../theme';
 import { Checklist } from './Checklist';
 import { ChipPicker } from './ChipPicker';
 import { DateEditor } from './DateEditor';
-import { sharedDetailState, useDetailState, type DetailState, type FieldConflict, type TextField } from './detail-state';
+import { sharedDetailState, useDetailState, type DetailState } from './detail-state';
 import { createEditor, fieldWords, NOTES_DEBOUNCE_MS } from './edits';
 import { Present } from './exiting';
 import { References } from './References';
@@ -32,22 +33,22 @@ export interface CardDetailProps {
   itemId: string;
   onClose(): void;
   now?: () => Date;
-  /** Unsaved text and conflicts; defaults to one module-level state for the session. */
+  /** Open conflicts; defaults to one module-level state for the session. */
   detail?: DetailState;
 }
 
 const CLOSE = <svg viewBox="0 0 24 24"><path d="m7 7 10 10M17 7 7 17" /></svg>;
 
-/** Error words for a section save, or null when it saved or is tracked as unconfirmed. */
+/** Error words for a section save, or null when it saved, waits in the offline queue or is tracked as unconfirmed. */
 function problemOf(outcome: WriteOutcome): string | null {
-  if (outcome.status !== 'failed') return null;
+  if (outcome.status !== 'failed' || outcome.queued) return null;
   if (outcome.error.kind === 'revision_conflict') return 'Changed elsewhere; see the notice above.';
   return failureMessage(outcome.error) ?? 'Not saved.';
 }
 
-/** What a text field shows: the unsaved buffer while there is one, else the (projected) Planner value. */
-function textValue(item: Item, field: TextField, buffer?: { text: string }): string {
-  return buffer?.text ?? (item[field] ?? '');
+/** What a text field shows: what the person typed while the Planner has not confirmed it, else the (projected) Planner value. */
+function fieldText(store: WorkStore, item: Item, field: TextField): string {
+  return store.typed.get(item.id, field)?.text ?? (item[field] ?? '');
 }
 
 /**
@@ -92,6 +93,7 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
   const id = useId();
   const detail = provided ?? sharedDetailState('work-detail');
   const snapshot = useDetailState(detail);
+  const typed = useSyncExternalStore(store.typed.subscribe, store.typed.list, store.typed.list).filter((entry) => entry.itemId === itemId);
   const editor = useMemo(() => createEditor(store, feedback, detail, itemId), [store, feedback, detail, itemId]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const panel = useRef<HTMLElement>(null);
@@ -99,12 +101,12 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
   const offline = state.save.kind === 'offline';
 
   const item = state.items.find((candidate) => candidate.id === itemId);
-  const confirmed = state.confirmed?.items.find((candidate) => candidate.id === itemId);
-  const buffers = snapshot.buffers[itemId] ?? {};
-  const conflict = snapshot.conflicts[itemId];
+  const conflict: PatchField[] = [
+    ...TEXT_FIELDS.filter((field) => typed.some((entry) => entry.field === field && changedElsewhere(state, entry))), ...(snapshot.conflicts[itemId]?.fields ?? []),
+  ];
   // The notice keeps its words while it fades out after Keep mine or Use theirs.
-  const lastConflict = useRef<FieldConflict | undefined>(conflict);
-  if (conflict) lastConflict.current = conflict;
+  const lastConflict = useRef(conflict);
+  if (conflict.length) lastConflict.current = conflict;
   const settings = state.confirmed?.settings ?? DEFAULT_SETTINGS;
   const today = plannerToday(settings, now?.());
   const areas = useMemo(() => areasOf(state.items), [state.items]);
@@ -118,13 +120,8 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
     }
   }, [editor]);
 
-  // A notes edit kept while offline is sent once the Planner answers again; it was known not delivered.
-  useEffect(() => {
-    if (!offline && detail.buffer(itemId, 'notes') && !timer.current) void editor.flushText('notes');
-  }, [offline, detail, editor, itemId]);
-
   // Browsers without `field-sizing` need the title field sized by hand so a long title wraps instead of clipping.
-  const titleText = item ? textValue(item, 'title', buffers.title) : '';
+  const titleText = item ? fieldText(store, item, 'title') : '';
   useLayoutEffect(() => {
     const field = titleField.current;
     if (!field || (typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content'))) return;
@@ -151,13 +148,8 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
     );
   }
 
-  const setBuffer = (field: TextField, text: string) => {
-    const base = detail.buffer(itemId, field)?.base ?? ((confirmed ?? item)[field] ?? '');
-    detail.setBuffer(itemId, field, { text, base });
-  };
-
   const onNotes = (text: string) => {
-    setBuffer('notes', text);
+    store.typeText(itemId, 'notes', text);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       timer.current = null;
@@ -175,7 +167,7 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
 
   const onLineKey = (field: TextField) => (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (event.key === 'Enter') { event.preventDefault(); flushNow(field); }
-    if (event.key === 'Escape' && detail.buffer(itemId, field)) { event.stopPropagation(); detail.clearBuffer(itemId, field); }
+    if (event.key === 'Escape' && store.typed.get(itemId, field)) { event.stopPropagation(); store.revertText(itemId, field); }
   };
 
   const patch = (body: ItemPatch, words: string) => void editor.save(body, { toast: `Saved ${words}` });
@@ -184,11 +176,12 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
 
   const pending = state.pending.some((p) => 'id' in p.write && p.write.id === itemId);
   const unconfirmed = state.unconfirmed.some((u) => 'id' in u.write && u.write.id === itemId);
-  const dirty = (Object.keys(buffers) as TextField[]).some((field) => buffers[field]!.text !== (item[field] ?? ''));
-  const saveState = conflict ? <StatusIndicator tone="warning" label="Changed elsewhere" />
+  const held = state.confirmed?.items.find((candidate) => candidate.id === itemId);
+  const dirty = typed.some(({ field, text }) => text !== shownText(held?.[field]));
+  const saveState = conflict.length ? <StatusIndicator tone="warning" label="Changed elsewhere" />
     : unconfirmed ? <StatusIndicator tone="unknown" label="Save result unknown" action={{ label: 'Check', onAction: () => void store.reconcile() }} />
       : pending ? <StatusIndicator tone="neutral" busy label="Saving…" />
-        : offline && dirty ? <StatusIndicator tone="danger" label="Offline · kept on this device" />
+        : offline && dirty ? <StatusIndicator tone="danger" label={state.durable === 'failed' ? 'Offline · not kept on this device' : 'Offline · kept on this device'} />
           : dirty ? <StatusIndicator tone="neutral" label="Unsaved changes" />
             : state.save.kind === 'saved' ? <StatusIndicator tone="success" label="Saved" detail={`· ${formatClock(state.save.at, settings.default_tz)}`} />
               : null;
@@ -203,26 +196,29 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
     if (event.key === 'Escape' && !isTyping(event.target)) { event.preventDefault(); close(); }
   };
 
-  const shown = lastConflict.current;
   return (
     <aside className="work-detail work-ui hq-enter-slide-end" aria-labelledby={`${id}-heading`} onKeyDown={onPanelKey} ref={panel}>
       <header className="work-detail-head">
         <span className="work-detail-crumb"><KindIcon kind={item.kind} /><span id={`${id}-heading`}>Card · {STATUS_LABEL[item.status]}</span></span>
-        <span className="work-detail-save">{saveState}{offline && dirty && <span className="hq-meta">this session only</span>}</span>
+        <span className="work-detail-save">{saveState}{offline && dirty && state.durable !== 'ok' && <span className="hq-meta">this session only</span>}</span>
         <IconButton label="Close card" icon={CLOSE} onClick={close} />
       </header>
 
       <div className="work-detail-body">
-        <Present show={!!conflict} motion="drop" as="div" className="work-detail-notice">
-          {shown && (
+        <Present show={conflict.length > 0} motion="drop" as="div" className="work-detail-notice">
+          {lastConflict.current.length > 0 && (
             <InlineNotice
               tone="warning" live="assertive" title="Changed elsewhere"
               actions={[{ label: 'Keep mine', onAction: () => void editor.keepMine() }, { label: 'Use theirs', onAction: editor.useTheirs }]}
             >
-              The {fieldWords(shown.fields)} changed in the Planner since you started editing. Your version is kept here until you choose.
+              The {fieldWords(lastConflict.current)} changed in the Planner since you started editing. Your version is kept here until you choose.
             </InlineNotice>
           )}
         </Present>
+        {stuckWrites(state).filter(({ write }) => 'id' in write && write.id === itemId).map((entry) => (
+          <div className="work-detail-notice" key={entry.queueId}><QueuedNotice entry={entry} store={store} state={state} live="assertive" /></div>
+        ))}
+        <KeptNotices store={store} state={state} feedback={feedback} of={(of) => of === itemId} />
         <Present show={!!item.archived_at} motion="drop" as="div" className="work-detail-notice">
           <InlineNotice tone="neutral" variant="bar" live="polite" title="Archived" actions={[{ label: 'Restore', onAction: () => void archive() }]}>
             not on the board; archive is not Done
@@ -236,10 +232,10 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
             ref={titleField}
             rows={1}
             className="work-input work-detail-title"
-            value={textValue(item, 'title', buffers.title)}
+            value={titleText}
             maxLength={LIMITS.title}
             spellCheck
-            onChange={(event) => setBuffer('title', event.target.value.replace(/[\r\n]+/gu, ' '))}
+            onChange={(event) => store.typeText(itemId, 'title', event.target.value.replace(/[\r\n]+/gu, ' '))}
             onBlur={() => flushNow('title')}
             onKeyDown={onLineKey('title')}
           />
@@ -287,10 +283,10 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
               aria-describedby={`${id}-area-hint`}
               list={`${id}-areas`}
               className="work-input work-area-input"
-              value={textValue(item, 'area', buffers.area)}
+              value={fieldText(store, item, 'area')}
               maxLength={LIMITS.area}
               placeholder="A label, for example Garden"
-              onChange={(event) => setBuffer('area', event.target.value)}
+              onChange={(event) => store.typeText(itemId, 'area', event.target.value)}
               onBlur={() => flushNow('area')}
               onKeyDown={onLineKey('area')}
             />
@@ -316,7 +312,7 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
               id={`${id}-notes`}
               aria-describedby={`${id}-notes-hint`}
               className="work-input work-notes"
-              value={textValue(item, 'notes', buffers.notes)}
+              value={fieldText(store, item, 'notes')}
               maxLength={LIMITS.notes}
               onChange={(event) => onNotes(event.target.value)}
               onBlur={() => flushNow('notes')}

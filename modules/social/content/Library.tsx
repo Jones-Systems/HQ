@@ -54,7 +54,7 @@ function FilterChip({ label, value, active, onChange, children }: {
   );
 }
 
-interface ListNotice { readonly tone: 'success' | 'danger'; readonly title: string; readonly text?: string; readonly undo?: () => void }
+interface ListNotice { readonly tone: 'success' | 'danger' | 'unknown'; readonly title: string; readonly text?: string; readonly undo?: () => void }
 
 export function Library({ session, state, port, snapshot, draftId, navigate, paused, projectId, references }: LibraryProps) {
   const id = useId();
@@ -123,9 +123,15 @@ export function Library({ session, state, port, snapshot, draftId, navigate, pau
 
   async function setArchived(item: Draft, archived: 0 | 1, undoable = true) {
     const verb = archived ? 'archive' : 'restore';
-    const result = await changeDraft(session, port, item, { archived });
+    const result = await changeDraft(session, port, item, { archived }, true);
     if (!result.ok) {
-      setNotice({ tone: 'danger', title: `Could not ${verb} “${item.title}”.`, text: errorText(result.error) });
+      // A lost reply was already checked once. Only a check that found the draft unchanged proves that nothing happened.
+      const { reconciliation } = result;
+      if (reconciliation && reconciliation !== 'not-applied') {
+        setNotice({ tone: 'unknown', title: `${archived ? 'Archive' : 'Restore'} result unknown for “${item.title}”.`, text: errorText(result.error) });
+      } else {
+        setNotice({ tone: 'danger', title: `Could not ${verb} “${item.title}”.`, text: reconciliation ? 'Checked: the save did not happen.' : errorText(result.error) });
+      }
       return;
     }
     // Undo is one more explicit, versioned save of the record just stored.

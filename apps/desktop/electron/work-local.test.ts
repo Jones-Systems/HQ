@@ -449,8 +449,13 @@ describe.concurrent('with the renderer persistence', () => {
     s.point(B);
     await expect(persistence.save({ for: 'b?' })).rejects.toMatchObject({ kind: 'conflict' });
     await expect(stat(s.fileOf(B))).rejects.toMatchObject({ code: 'ENOENT' });
-    expect(await persistence.load()).toBeNull();
-    await persistence.save({ for: 'b' });
+    // Updated deliberately (was: a second load moved the session to B, and what it held for A was then saved there).
+    await expect(persistence.load()).rejects.toMatchObject({ kind: 'unavailable' });
+    await expect(persistence.save({ for: 'a' })).rejects.toMatchObject({ kind: 'not_loaded' });
+    await expect(stat(s.fileOf(B))).rejects.toMatchObject({ code: 'ENOENT' });
+    const next = persistenceOver(s);
+    expect(await next.load()).toBeNull();
+    await next.save({ for: 'b' });
     expect(JSON.parse(await readFile(s.fileOf(B), 'utf8')).value).toEqual({ for: 'b' });
     expect(JSON.parse(await readFile(s.fileOf(A), 'utf8')).value).toEqual({ for: 'a' });
   });

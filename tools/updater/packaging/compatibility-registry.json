@@ -114,7 +114,7 @@
         "modules/design/app/compose/project-resume.ts",
         "modules/design/app/compose/screen-places.ts"
       ],
-      "sha256": "6ecd405190855a34fe261ae236add25666981b3323e24f7545f6287be08df1f7"
+      "sha256": "fb328b627c03045eb476f955f1b5cad428186fce816c47f63a1bf5ca22790fe2"
     },
     {
       "id": "crash-log",
@@ -130,6 +130,7 @@
         "modules/work/capture/drafts.ts",
         "modules/work/core/durability.ts",
         "modules/work/core/store.ts",
+        "modules/work/core/typed.ts",
         "modules/work/core/types.ts",
         "modules/work/core/validation.ts",
         "modules/work/live/durable.ts",
@@ -137,7 +138,7 @@
         "modules/work/live/wire.ts",
         "packages/contracts/src/index.ts"
       ],
-      "sha256": "354460b1a89e5b63acfaf71dab3928db1aeff75af7e2ff70df3693d868782ef4"
+      "sha256": "d2ea5e37ffaa61a8c6d22fe0d5005c325c1b3f194a05d60547fed069f19704e2"
     }
   ],
   "nonProfileSources": [

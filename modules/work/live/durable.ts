@@ -48,6 +48,8 @@ export function isWorkLocalBridge(value: unknown): value is WorkLocalTransport {
 export function workLocalPersistence(transport: WorkLocalTransport): WorkLocalPersistence {
   /** Set by a successful load and advanced by each accepted save; null when nothing can be trusted as the base. */
   let base: { binding: string; revision: number } | null = null;
+  /** The document of the first load. Another binding is another address's document, which this session's text is not for. */
+  let binding: string | null = null;
   let tail: Promise<unknown> = Promise.resolve();
 
   function queued<T>(task: () => Promise<T>): Promise<T> {
@@ -76,7 +78,9 @@ export function workLocalPersistence(transport: WorkLocalTransport): WorkLocalPe
         if (!isRecord(loaded) || typeof loaded.binding !== 'string' || loaded.binding === '' || !isRevision(loaded.revision) || !('value' in loaded)) {
           throw new WorkLocalError('malformed');
         }
-        base = { binding: loaded.binding, revision: loaded.revision };
+        binding ??= loaded.binding;
+        if (loaded.binding !== binding) throw new WorkLocalError('unavailable');
+        base = { binding, revision: loaded.revision };
         return loaded.value;
       } catch (error) {
         // A document that cannot be read is no base for a save, whatever an earlier load said.
