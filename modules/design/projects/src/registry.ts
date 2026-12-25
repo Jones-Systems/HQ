@@ -9,6 +9,7 @@ import {
   PROJECTS_KEY_PREFIX, StorageConflictError, WORKSPACE_NAMESPACE,
   type ClockPort, type ProjectRecord, type ProjectRegistryPort, type ProjectStoragePort, type RegistryProvenance,
 } from './contract.ts';
+import { UnconfirmedSaveError } from './confirmed-write.ts';
 import { deepFreeze } from './content.ts';
 import { parseProjectId, projectId, type IdFactory } from './ids.ts';
 
@@ -41,6 +42,8 @@ export function createProvisionalLocalRegistry(options: {
   readonly ids: IdFactory;
 }): ProjectRegistryPort {
   const { storage, clock, ids } = options;
+  /** The last project whose save could not be confirmed. Creating that name again finishes it instead of adding a second. */
+  let unconfirmed: ProjectRecord | null = null;
 
   async function read(): Promise<{ records: ProjectRecord[]; revision: string | null }> {
     const stored = await storage.readDocument(WORKSPACE_NAMESPACE, PROVISIONAL_REGISTRY_KEY);
@@ -61,13 +64,20 @@ export function createProvisionalLocalRegistry(options: {
       // Duplicate names are allowed and stay distinct projects.
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const { records, revision } = await read();
-        const record: ProjectRecord = { id: projectId(ids.next('project')), name, createdAt: clock.now() };
+        const earlier: ProjectRecord | null = unconfirmed?.name === name ? unconfirmed : null;
+        if (earlier && records.some((other) => other.id === earlier.id)) {
+          unconfirmed = null;
+          return deepFreeze(earlier);
+        }
+        const record = earlier ?? { id: projectId(ids.next('project')), name, createdAt: clock.now() };
         if (records.some((other) => other.id === record.id)) throw new Error('ID factory produced a duplicate project id');
         try {
           await storage.writeDocument(WORKSPACE_NAMESPACE, PROVISIONAL_REGISTRY_KEY,
             { schema: PROVISIONAL_REGISTRY_SCHEMA, projects: [...records, record] }, { expectedRevision: revision });
+          if (earlier) unconfirmed = null;
           return deepFreeze(record);
         } catch (error) {
+          if (error instanceof UnconfirmedSaveError) unconfirmed = record;
           if (!(error instanceof StorageConflictError)) throw error;
         }
       }

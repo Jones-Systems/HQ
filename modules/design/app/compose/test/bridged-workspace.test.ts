@@ -7,6 +7,7 @@ import { addVersion, addView } from '../../../projects/src/content.ts';
 import { versionId, viewId } from '../../../projects/src/ids.ts';
 import { createThumbnailLoader, type LoadState, type ThumbnailLoader } from '../../../projects/src/loader.ts';
 import { createBridgeWorkspaceDocuments } from '../bridge-documents.ts';
+import { createSampleDiscovery } from '../bridged-discovery.ts';
 import { createBridgedWorkspace } from '../bridged-workspace.ts';
 import { createTransportDouble } from './bridge-double.ts';
 
@@ -138,4 +139,28 @@ describe('bridged workspace thumbnails', () => {
     assert.equal(loader.stats().failed, 0);
     assert.equal(loader.stats().completed, 1);
   });
+});
+
+it('creating a project again after its save could not be confirmed opens it, and never adds a second', async () => {
+  const double = createTransportDouble();
+  let away = false;
+  let losing = true;
+  const documents = createBridgeWorkspaceDocuments({
+    async call(route, params) {
+      if (away) return { ok: false, kind: 'unavailable' };
+      const value = await double.transport.call(route, params);
+      if (route !== 'doc.put' || !losing) return value;
+      // The write is in, then storage stops before it can answer or be read.
+      losing = false;
+      away = true;
+      return { ok: false, kind: 'unknown' };
+    },
+  });
+  const controller = await createBridgedWorkspace(documents, { createDiscovery: () => createSampleDiscovery() }).projectsFor(project);
+  const first = await controller.createProject('Spring launch');
+  assert.deepEqual(first, { ok: false, error: 'HQ could not confirm whether it was saved', unconfirmed: true });
+  away = false;
+  assert.deepEqual(await controller.createProject('Spring launch'), { ok: true });
+  assert.deepEqual(controller.getSnapshot().registry.projects.map((item) => item.name), ['Spring launch']);
+  controller.dispose();
 });
