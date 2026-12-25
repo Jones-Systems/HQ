@@ -2,7 +2,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReferenceEnvelope } from '@hq/contracts';
 import type { ReferencePort } from '@hq/ui';
-import { createFixtureWorkspace, FIXTURE_IDS, recordCalls, resetSocialSessions, socialSession, FEATURE_HQ_BRAND_PROJECT } from '../../core';
+import {
+  createFixtureWorkspace, draftFields, FIXTURE_IDS, PortFailure, recordCalls, resetSocialSessions, socialSession,
+  FEATURE_HQ_BRAND_PROJECT, FEATURE_HQ_DRAFT_REQUEST, FEATURE_HQ_REFERENCES,
+} from '../../core';
 import { createSocialReferenceProvider } from '../../references';
 import { SocialContent } from '../SocialContent';
 import { addDraftLink, referenceSavePort, saveDraftLinks, UNSAVED_LINKS } from '../links';
@@ -204,6 +207,24 @@ describe('Social draft references', () => {
     expect(await reconcileUnknownSave(s.session, port, source)).toMatchObject({ kind: 'applied' });
     expect(s.recorded.calls().filter((call) => call.method === 'saveDraft')).toHaveLength(1);
     expect(s.recorded.callsOf('execution')).toEqual([]);
+  });
+
+  it('links changed elsewhere on the draft a lost save had made are a conflict, not an endless unknown result', async () => {
+    const features = [FEATURE_HQ_REFERENCES, FEATURE_HQ_DRAFT_REQUEST];
+    const s = setup(features);
+    await s.session.load(s.recorded.port);
+    s.session.openEditor('new', null, { title: 'Linked', body: 'First text', brand_id: 'default', channel: 'X', planned_date: '', archived: 0, links: [envelope] });
+    const port = referenceSavePort(s.recorded.port, features);
+    vi.spyOn(s.recorded.port, 'saveDraft').mockImplementationOnce(async (request) => {
+      const made = await s.port.saveDraft(request);
+      await s.port.saveDraft({ ...draftFields(made), id: made.id, version: 1, links: [] });
+      throw new PortFailure({ kind: 'unknown', attemptedAt: '2026-10-20T12:00:00Z' });
+    });
+    await s.session.saveEditor(referenceSavePort(s.recorded.port, features), 'new');
+    s.session.editDraft('new', { body: 'Newer text' });
+    expect(await s.session.saveEditor(port, 'new')).toBeNull();
+    expect(Object.values(s.session.getState().editors)).toMatchObject([{ status: 'conflict', fields: { body: 'Newer text' } }]);
+    expect(s.controls.inspect().content.filter((draft) => draft.title === 'Linked')).toMatchObject([{ body: 'First text', links: [], version: 2 }]);
   });
 
   it('strips even an empty links field when the flag is absent', async () => {

@@ -2,6 +2,7 @@
 
 The order of checks and every message match ``checkDraft``, ``checkBrandName`` and
 ``checkRunSubmission``: title, body, channel, date, archive, slot, brand, then ID and version, then links.
+A request ID, which only the service reads, comes last.
 The service additionally rejects keys outside the contract's closed field lists.
 """
 
@@ -34,6 +35,7 @@ MESSAGES = {
     'example_flag': 'Example label must be boolean',
     'queue_full': 'Run queue is full. Wait for a run to finish.',
     'run_id': 'Invalid run ID',
+    'request_id': 'Invalid request ID',
     'unknown_tool': 'Unknown tool',
     'body_size': 'Input must be 1–2,000,000 bytes',
     'json_required': 'JSON required',
@@ -45,10 +47,10 @@ MESSAGES = {
 }
 
 DRAFT_FIELDS = ('title', 'body', 'brand_id', 'channel', 'planned_date', 'archived',
-                'id', 'version', 'planning_slot', 'links')
+                'id', 'version', 'planning_slot', 'links', 'request_id')
 BRAND_FIELDS = ('name',)
 RUN_FIELDS = ('tool', 'input', 'is_example')
-_RUN_ID = re.compile('[0-9a-f]{32}')
+_RUN_ID = _REQUEST_ID = re.compile('[0-9a-f]{32}')
 _SAFE_INTEGER = 2 ** 53 - 1
 
 
@@ -112,6 +114,8 @@ class DraftInput(NamedTuple):
     links: Any
     #: (id, version) for an update.
     target: tuple[str, int] | None
+    #: The client's own ID for a new draft, so that asking again after a lost reply does not make a second one.
+    request_id: str | None = None
 
 
 def check_draft(data: dict[str, Any], *, brand_ids: Collection[str], timezones: bool = True) -> DraftInput:
@@ -135,8 +139,11 @@ def check_draft(data: dict[str, Any], *, brand_ids: Collection[str], timezones: 
             raise ValidationError(MESSAGES['version'])
         target = (identifier, version)
     links = references.check_links(data['links']) if 'links' in data else UNSET
+    request_id = data.get('request_id')
+    if 'request_id' in data and (target or not isinstance(request_id, str) or _REQUEST_ID.fullmatch(request_id) is None):
+        raise ValidationError(MESSAGES['request_id'])
     return DraftInput(title=title, body=body, brand_id=brand, channel=channel, planned_date=planned,
-                      archived=archived, slot=slot, links=links, target=target)
+                      archived=archived, slot=slot, links=links, target=target, request_id=request_id)
 
 
 def check_brand(data: dict[str, Any]) -> str:

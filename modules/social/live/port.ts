@@ -1,4 +1,4 @@
-import { FEATURE_HQ_BRAND_PROJECT } from '../core/port';
+import { FEATURE_HQ_BRAND_PROJECT, FEATURE_HQ_DRAFT_REQUEST } from '../core/port';
 import { FEATURE_HQ_SOURCES, FEATURE_HQ_PUBLISHING, validProjectId, type ExtendedSocialWorkspacePort } from '../core/extensions';
 import { guardSource, guardSourceContent, guardConnection, guardPublish } from './extension-guards';
 import {
@@ -113,7 +113,8 @@ export function createLiveSocialPort(transport: SocialServiceTransport, options:
       const wire: unknown = JSON.parse(JSON.stringify(draft));
       // Capability-bearing fields need one workspace read before the first mutation.
       const carriesLinks = isJsonObject(wire) && Array.isArray(wire.links) && wire.links.length > 0;
-      if (features === null && (carriesLinks || (isJsonObject(wire) && wire.planning_slot != null))) {
+      const requestId = isJsonObject(wire) ? wire.request_id : undefined;
+      if (features === null && (carriesLinks || requestId !== undefined || (isJsonObject(wire) && wire.planning_slot != null))) {
         // A failed pre-read makes no mutation.
         try {
           await readWorkspace();
@@ -124,7 +125,8 @@ export function createLiveSocialPort(transport: SocialServiceTransport, options:
       const checked = checkDraft(wire, { features: features ?? [] });
       if (!checked.ok) fail(checked.error);
       const { fields, target, links } = checked.value;
-      const body = { ...fields, ...(target ? { id: target.id, version: target.version } : {}), ...(links ? { links } : {}) };
+      const body = { ...fields, ...(target ? { id: target.id, version: target.version } : {}), ...(links ? { links } : {}),
+        ...(requestId !== undefined && features?.includes(FEATURE_HQ_DRAFT_REQUEST) ? { request_id: requestId } : {}) };
       return guarded(await call('saveContent', body), (value) => guardDraft(value, features ?? []));
     },
 

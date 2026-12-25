@@ -12423,7 +12423,7 @@
    "states": [
     "Title, text, channel, brand and planned date accompany the channel preview, limit ring, checks and available HQ links",
     "A slot shows start, duration and zone. Clear time keeps the day. Clear date also clears time. Calendar supplies the time editor",
-    "Save draft writes to Library only. Conflict offers a confirmed reload or saving a copy. An unknown save can be checked against what was sent, without resubmission; text typed since stays. A new draft or copy that is not found may still arrive, and Open it moves the text onto one that did",
+    "Save draft writes to Library only. Conflict offers a confirmed reload or saving a copy. An unknown save can be checked against what was sent, without resubmission; text typed since stays. A new draft or copy that is not found may still arrive, and Open it moves the text onto one that did. When the service recognises a repeated save, saving it again never makes a second one",
     "Closing with unsaved changes asks for confirmation. Opening an existing new draft from Calendar retains its text and original date"
    ],
    "keyboard": [

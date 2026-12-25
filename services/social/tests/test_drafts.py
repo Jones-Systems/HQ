@@ -1,6 +1,7 @@
 """Draft saves over HTTP: optimistic versions, links and planning slots, and refusals that change nothing."""
 
 import itertools
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 from support import ServiceTestCase
@@ -100,6 +101,53 @@ class Create(DraftCase):
             with self.subTest(message=message):
                 self.refused(body, message)
         self.assertEqual(self.content(), [])
+
+
+class RepeatedRequest(DraftCase):
+    """A new draft whose reply was lost can be asked for again with the same ``request_id``."""
+
+    REQUEST = 'a' * 32
+
+    def create(self, **changes):
+        return self.post('/api/content', {'title': 'Only once', 'body': 'First text', 'request_id': self.REQUEST, **changes})
+
+    def test_the_same_request_twice_leaves_one_draft_and_returns_it(self):
+        first = self.create()
+        again = self.create()
+        self.assertEqual((first.status, again.status), (201, 201))
+        self.assertEqual(again.json, first.json)
+        self.assertEqual(self.content(), [first.json])
+
+    def test_a_late_first_request_returns_the_draft_as_it_is_now(self):
+        first = self.create().json
+        edited = self.post('/api/content', {'title': 'Only once', 'body': 'Newer text', 'id': first['id'], 'version': 1}).json
+        self.assertEqual(self.create().json, edited)
+        self.assertEqual(self.content(), [edited])
+
+    def test_two_requests_at_once_leave_one_draft(self):
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            replies = list(pool.map(lambda _: self.create(), range(16)))
+        self.assertEqual({(reply.status, reply.json['id']) for reply in replies}, {(201, self.content()[0]['id'])})
+        self.assertEqual(len(self.content()), 1)
+
+    def test_other_requests_and_requests_without_an_id_each_make_a_draft(self):
+        self.create()
+        self.create(request_id='b' * 32)
+        for _ in range(2):
+            self.assertEqual(self.post('/api/content', {'title': 'Older client'}).status, 201)
+        self.assertEqual(len(self.content()), 4)
+
+    def test_a_refused_request_can_be_corrected_with_the_same_id(self):
+        self.refused({'title': '', 'request_id': self.REQUEST}, 'Title must be text, 1–200 characters')
+        self.assertEqual(self.create().status, 201)
+        self.assertEqual(len(self.content()), 1)
+
+    def test_only_a_new_draft_takes_a_well_formed_request_id(self):
+        for wrong in ('', None, 7, 'A' * 32, 'a' * 31, 'a' * 33, ['a' * 32]):
+            with self.subTest(request_id=wrong):
+                self.refused({'title': 'x', 'request_id': wrong}, 'Invalid request ID')
+        draft = self.harness.save(title='Stored')
+        self.refused({'title': 'x', 'id': draft['id'], 'version': 1, 'request_id': self.REQUEST}, 'Invalid request ID')
 
 
 class Update(DraftCase):
@@ -288,7 +336,7 @@ class WithoutZoneData(DraftCase):
     service_options = {'start_runs': False, 'timezones': False, 'fast_sync': True}
 
     def test_timeboxes_are_not_advertised(self):
-        self.assertEqual(self.get('/api/workspace').json['features'], ['hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1'])
+        self.assertEqual(self.get('/api/workspace').json['features'], ['hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1', 'hq-draft-request-v1'])
 
     def test_any_non_null_slot_is_an_unknown_time_zone(self):
         self.refused({'title': 'x', 'planned_date': '2026-10-22', 'planning_slot': SLOT}, 'Unknown time zone')

@@ -155,9 +155,18 @@ class Store:
         return _draft(row) if row else None
 
     def save_draft(self, draft: DraftInput, *, new_id: Callable[[], str], now: str, timezones: bool) -> dict[str, Any]:
-        """Create (no target) or update (id and version must both match). Returns the stored draft."""
+        """Create (no target) or update (id and version must both match). Returns the stored draft.
+
+        A create whose ``request_id`` already made a draft returns that draft as it is now and changes nothing.
+        The link is an ``extensions`` row, so the schema version stays the same and an older service can still open the data.
+        """
         with self._transaction() as db:
             if draft.target is None:
+                made = draft.request_id and db.execute(
+                    "SELECT content.* FROM extensions JOIN content ON content.id = json_extract(payload, '$.draft_id')"
+                    " WHERE kind = 'draft-request' AND extensions.id = ?", (draft.request_id,)).fetchone()
+                if made:
+                    return _draft(made)
                 identifier = new_id()
                 db.execute(
                     'INSERT INTO content (id, title, body, brand_id, channel, planned_date, planning_slot, links,'
@@ -165,6 +174,9 @@ class Store:
                     (identifier, draft.title, draft.body, draft.brand_id, draft.channel, draft.planned_date,
                      None if draft.slot is UNSET or draft.slot is None else _dumps(draft.slot),
                      _dumps([] if draft.links is UNSET else draft.links), draft.archived, now))
+                if draft.request_id:
+                    db.execute("INSERT INTO extensions (kind, id, payload) VALUES ('draft-request', ?, ?)",
+                               (draft.request_id, _dumps({'draft_id': identifier})))
             else:
                 identifier, version = draft.target
                 stored = db.execute('SELECT * FROM content WHERE id = ?', (identifier,)).fetchone()

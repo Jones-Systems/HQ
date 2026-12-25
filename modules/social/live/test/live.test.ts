@@ -128,6 +128,18 @@ describe('live Social port: exact synthetic exchanges', () => {
     expect(JSON.stringify(calls)).not.toMatch(/https?:|token|csrf|header|X-Workspace/iu);
   });
 
+  it('sends a request ID only to a service that recognises it, and asking again returns the same draft', async () => {
+    const draft = { title: 'Only once', body: '', brand_id: 'default', channel: 'General', planned_date: '', archived: 0, request_id: 'a'.repeat(32) } as const;
+    for (const features of [[FEATURE_HQ_DRAFT_REQUEST], []]) {
+      const stub = createWireStub({ features });
+      const port = createLiveSocialPort(stub.transport, { now: at });
+      const [first, again] = [await port.saveDraft(draft), await port.saveDraft(draft)];
+      expect(stub.callsTo('saveContent').map((call) => (call.params as { request_id?: string }).request_id)).toEqual(features.length ? [draft.request_id, draft.request_id] : [undefined, undefined]);
+      expect(again.id === first.id).toBe(features.length > 0);
+      expect(first).not.toHaveProperty('request_id');
+    }
+  });
+
   it('validates before sending: invalid drafts, brands, runs, tools and run IDs make zero transport calls', async () => {
     const { transport, calls } = scriptedTransport([]);
     const port = createLiveSocialPort(transport, { now: at });
@@ -302,7 +314,7 @@ describe('socialServiceBridge', () => {
   });
 });
 
-import { FEATURE_HQ_EDITORIAL_TIMEBOX, SLOT_MESSAGES } from '../../core';
+import { FEATURE_HQ_DRAFT_REQUEST, FEATURE_HQ_EDITORIAL_TIMEBOX, SLOT_MESSAGES } from '../../core';
 import { guardDraft, guardWorkspace } from '../guards';
 
 describe('live editorial timebox contract', () => {

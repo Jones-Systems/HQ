@@ -14,7 +14,8 @@ export function referenceSavePort(port: SocialWorkspacePort, features: readonly 
       }
       const { links: _links, ...withoutLinks } = request;
       const saved = await port.saveDraft(features.includes(FEATURE_HQ_REFERENCES) ? request : withoutLinks);
-      if (features.includes(FEATURE_HQ_REFERENCES) && request.links
+      // A repeated save of a new draft returns the draft as it is now; past version 1 its links may have been changed since.
+      if (features.includes(FEATURE_HQ_REFERENCES) && request.links && (request.id || saved.version === 1)
         && JSON.stringify(saved.links ?? []) !== JSON.stringify(request.links)) {
         throw new PortFailure({ kind: 'unknown', attemptedAt: new Date().toISOString() });
       }

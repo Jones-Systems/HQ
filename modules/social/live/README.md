@@ -42,6 +42,7 @@ Two vocabularies are in play. The port's **call classes** (`content`, `read`, `e
 | `hq-editorial-timebox-v1` | `Draft.planning_slot` (timed planning) | Client delivered; Fieldnotes serves it |
 | `hq-references-v1` | `Draft.links` (draft links). The adapter sends `links` only when the last snapshot advertised this. | Client delivered. The desktop transport accepts links through PR #166, which this branch carries. Fieldnotes support is in an open pull request. |
 | `hq-brand-project-v1` | `Brand.project_id` is shown, and the project-mismatch banner can compare it. There is **no write path yet**. | Display only |
+| `hq-draft-request-v1` | `request_id` on a new draft. The adapter sends it only when the last snapshot advertised this. After a lost reply, HQ repeats the same save and the service returns the one draft it made. Without it, HQ looks in the library first and warns that saving again could make a second draft. | Client delivered; `services/social` serves it |
 | `hq-sources-v1` | Supplied-data source registry | *Planned* (WS-X); `iface.extensions.001` |
 | `hq-publishing-simulator-v1` | Account connection and publishing as a local simulator, default off | *Planned* (WS-X); `iface.extensions.001` |
 

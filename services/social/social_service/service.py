@@ -19,6 +19,7 @@ DATABASE_NAME = 'hq-social.sqlite3'
 RUNS_DIRECTORY = 'runs'
 FEATURE_TIMEBOX = 'hq-editorial-timebox-v1'
 FEATURE_REFERENCES = 'hq-references-v1'
+FEATURE_DRAFT_REQUEST = 'hq-draft-request-v1'
 
 
 class SocialService:
@@ -57,7 +58,7 @@ class SocialService:
 
     @property
     def features(self) -> list[str]:
-        return ([FEATURE_TIMEBOX] if self.timezones else []) + [FEATURE_REFERENCES, BRAND_PROJECT, SOURCES] + ([PUBLISHING] if self.extensions.publishing == 'simulator' else [])
+        return ([FEATURE_TIMEBOX] if self.timezones else []) + [FEATURE_REFERENCES, BRAND_PROJECT, SOURCES, FEATURE_DRAFT_REQUEST] + ([PUBLISHING] if self.extensions.publishing == 'simulator' else [])
 
     # ------------------------------------------------------------------ routes
 

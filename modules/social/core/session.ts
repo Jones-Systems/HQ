@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { portErrorOf, type Draft, type DraftFields, type PortError, type SaveDraft, type SocialWorkspacePort, type WorkspaceSnapshot } from './port';
+import { FEATURE_HQ_DRAFT_REQUEST, hasFeature, portErrorOf, type Draft, type DraftFields, type PortError, type SaveDraft, type SocialWorkspacePort, type WorkspaceSnapshot } from './port';
 
 /**
  * Social UI state that must survive the shell remounting the module on every domain switch
@@ -22,6 +22,8 @@ export interface SaveAttempt {
   readonly base: Draft | null;
   /** The drafts already in the library when it was sent. None of them can be what it made. */
   readonly known: readonly string[];
+  /** Sent with a new draft or copy when the service recognises a repeated save, so repeating it cannot make a second one. */
+  readonly requestId?: string;
 }
 
 export interface DraftEditor {
@@ -63,6 +65,11 @@ function withDraft(snapshot: WorkspaceSnapshot, saved: Draft): WorkspaceSnapshot
   const held = snapshot.content.find((draft) => draft.id === saved.id);
   if (held && held.version >= saved.version) return snapshot;
   return { ...snapshot, content: [saved, ...snapshot.content.filter((draft) => draft.id !== saved.id)] };
+}
+
+/** The lost save of a new draft or copy that can simply be sent again: the service returns the draft it made, or makes it now. */
+export function repeatable(editor: DraftEditor, snapshot: WorkspaceSnapshot | undefined): SaveAttempt | undefined {
+  return snapshot && hasFeature(snapshot, FEATURE_HQ_DRAFT_REQUEST) ? editor.attempts?.find((attempt) => attempt.requestId) : undefined;
 }
 
 export class SocialSession {
@@ -162,14 +169,26 @@ export class SocialSession {
   adoptSaved(key: string, saved: Draft, sent: DraftFields, target = key): boolean {
     const editor = this.state.editors[key];
     if (!editor || editor.status === 'saving') return false;
-    const there = target === key ? undefined : this.state.editors[target];
-    if (there && (there.status !== 'editing' || isDirty(there))) return false;
+    if (target !== key && this.hasEdits(target)) return false;
     const fields: Record<string, unknown> = { ...draftFields(saved) };
     for (const field of new Set([...Object.keys(sent), ...Object.keys(editor.fields)]) as Set<keyof DraftFields>) {
       if (JSON.stringify(editor.fields[field]) !== JSON.stringify(sent[field])) fields[field] = editor.fields[field];
     }
     this.setEditor(target, { base: saved, fields: fields as unknown as DraftFields, status: 'editing' });
     return true;
+  }
+
+  /** Moves an editor, with its text and state, to the key of the draft it now rests on, unless other edits are open there. */
+  moveEditor(key: string, target: string): boolean {
+    const editor = this.state.editors[key];
+    if (!editor || editor.status === 'saving' || this.hasEdits(target)) return false;
+    this.setEditor(target, editor);
+    return true;
+  }
+
+  private hasEdits(key: string): boolean {
+    const editor = this.state.editors[key];
+    return !!editor && (editor.status !== 'editing' || isDirty(editor));
   }
 
   /**
@@ -189,11 +208,42 @@ export class SocialSession {
     return latest;
   }
 
+  /**
+   * Sends a lost new draft or copy again exactly as it was. The service answers with the one draft it made, and text
+   * changed since is then saved onto that draft as version 2, so a change made to it elsewhere is a conflict.
+   */
+  private async repeat(port: SocialWorkspacePort, key: string, editor: DraftEditor, attempt: SaveAttempt): Promise<Draft | null> {
+    this.setEditor(key, { ...editor, status: 'saving' });
+    let saved: Draft;
+    try {
+      saved = await port.saveDraft({ ...attempt.fields, request_id: attempt.requestId });
+    } catch (reason) {
+      const error = portErrorOf(reason) ?? { kind: 'unknown', attemptedAt: new Date().toISOString() };
+      // Refused, so it was never stored: only the text as it is now is left to save.
+      if (error.kind === 'invalid') {
+        return this.save(port, key, { ...editor, attempts: editor.attempts?.filter((other) => other !== attempt) }, { ...editor.fields }, attempt.kind);
+      }
+      this.setEditor(key, { ...editor, status: 'error', error });
+      return null;
+    }
+    this.replaceDraft(saved);
+    if (JSON.stringify(editor.fields) === JSON.stringify(attempt.fields)) {
+      this.setEditor(key, { base: saved, fields: draftFields(saved), status: 'editing' });
+      return saved;
+    }
+    this.setEditor(key, { base: { ...saved, version: 1 }, fields: editor.fields, status: 'editing' });
+    return this.saveEditor(port, key);
+  }
+
   private async save(port: SocialWorkspacePort, key: string, editor: DraftEditor, request: SaveDraft, kind: SaveAttempt['kind']): Promise<Draft | null> {
-    const known = workspaceSnapshot(this.state.workspace)?.content.map((draft) => draft.id) ?? [];
+    const snapshot = workspaceSnapshot(this.state.workspace);
+    const lost = kind === 'update' ? undefined : repeatable(editor, snapshot);
+    if (lost) return this.repeat(port, key, editor, lost);
+    const known = snapshot?.content.map((draft) => draft.id) ?? [];
+    const requestId = kind !== 'update' && snapshot && hasFeature(snapshot, FEATURE_HQ_DRAFT_REQUEST) ? crypto.randomUUID().replaceAll('-', '') : undefined;
     this.setEditor(key, { ...editor, status: 'saving' });
     try {
-      const saved = await port.saveDraft(request);
+      const saved = await port.saveDraft(requestId ? { ...editor.fields, request_id: requestId } : request);
       this.setEditor(key, { base: saved, fields: draftFields(saved), status: 'editing' });
       this.replaceDraft(saved);
       return saved;
@@ -201,7 +251,7 @@ export class SocialSession {
       const error = portErrorOf(reason) ?? { kind: 'unknown', attemptedAt: new Date().toISOString() };
       this.setEditor(key, {
         ...editor, status: error.kind === 'conflict' ? 'conflict' : 'error', error,
-        ...(error.kind === 'unknown' ? { attempts: [...(editor.attempts ?? []), { kind, fields: editor.fields, base: editor.base, known }] } : {}),
+        ...(error.kind === 'unknown' ? { attempts: [...(editor.attempts ?? []), { kind, fields: editor.fields, base: editor.base, known, ...(requestId ? { requestId } : {}) }] } : {}),
       });
       return null;
     }

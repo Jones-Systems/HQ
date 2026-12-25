@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, Dialog, FieldError, InlineNotice, StatusChip, useToast, type ReferencePort } from '@hq/ui';
 import {
-  CHANNELS, FEATURE_HQ_REFERENCES, FEATURE_HQ_BRAND_PROJECT, LIMITS, MESSAGES, codePoints, portErrorNotice, slotStartMinute,
+  CHANNELS, FEATURE_HQ_REFERENCES, FEATURE_HQ_BRAND_PROJECT, LIMITS, MESSAGES, codePoints, portErrorNotice, repeatable, slotStartMinute, workspaceSnapshot,
   type Brand, type Channel, type Draft, type DraftEditor as Editor, type DraftFields, type SocialSession, type SocialWorkspacePort,
 } from '../core';
 import { SocialIcon, shortTime } from '../ui';
@@ -71,6 +71,7 @@ export function DraftEditor({ session, port, editorKey, editor, brands, features
   const { fields, status, error } = editor;
   // A Check answered, and it left saving again as the person's choice.
   const checked = reconciliation?.kind === 'not-applied' || reconciliation?.kind === 'not-seen';
+  const canRepeat = !!repeatable(editor, workspaceSnapshot(session.getState().workspace));
   const notice = error ? portErrorNotice(error, 'save') : null;
   const field = invalidField(error);
   const fieldSuffix = field ? FIELD_SUFFIX[field] : undefined;
@@ -94,9 +95,9 @@ export function DraftEditor({ session, port, editorKey, editor, brands, features
   };
   const setDate = (planned_date: string) => edit({ planned_date, ...(!planned_date && fields.planning_slot ? { planning_slot: null } : {}) });
 
-  /** An earlier new draft or copy may have arrived by now: looks once more, so that saving again does not make a second. */
+  /** An earlier new draft or copy may have arrived by now: looks once more, so that saving again does not make a second. A repeatable save needs no look. */
   async function mayMakeAnother(): Promise<boolean> {
-    if (!editor.attempts?.some((attempt) => attempt.kind !== 'update')) return true;
+    if (canRepeat || !editor.attempts?.some((attempt) => attempt.kind !== 'update')) return true;
     if (looking.current) return false;
     looking.current = true;
     const found = await reconcileUnknownSave(session, port, editorKey);
@@ -113,6 +114,20 @@ export function DraftEditor({ session, port, editorKey, editor, brands, features
     if (moved) session.closeEditor(editorKey);
   }
 
+  /** The text belongs to a draft an earlier save had made, but is not all stored yet: it continues under that draft. */
+  function followStored() {
+    const now = session.getState().editors[editorKey]?.base?.id;
+    if (!now || now === editor.base?.id || !session.moveEditor(editorKey, now)) return;
+    if (shown.current) onOpenDraft(now);
+    session.closeEditor(editorKey);
+  }
+
+  /** Someone who moved on before the save finished stays where they are. */
+  function finish(savedId: string) {
+    if (shown.current) onSaved?.(savedId);
+    else if (savedId !== editorKey) session.closeEditor(editorKey);
+  }
+
   async function save() {
     if (busy || paused || (error?.kind === 'unknown' && !checked)) return null;
     if (linksUnsupported) { setLinkError(MESSAGES.linksUnsupported); return null; }
@@ -120,17 +135,18 @@ export function DraftEditor({ session, port, editorKey, editor, brands, features
     if (!(await mayMakeAnother())) return null;
     setReconciliation(null);
     const saved = await session.saveEditor(referenceSavePort(port, features), editorKey);
+    const after = session.getState().editors[editorKey];
     if (saved) {
       // The save bar says Saved in place, so a toast would only cover its buttons. One appears only when the editor
       // closed before the save finished and nothing on screen would otherwise say how it ended. It never says posted.
       if (!shown.current) toast.show({ id: `social-draft-saved:${saved.id}`, tone: 'success', title: `Saved “${saved.title}”`, meta: `Version ${saved.version} · nothing was posted` });
-      onSaved?.(saved.id);
-    } else if (editor.attempts && session.getState().editors[editorKey]?.status === 'conflict') {
+      finish(saved.id);
+    } else if (after?.attempts && after.status === 'conflict') {
       // The newer version may be this person's own earlier save, which arrived late.
       const found = await reconcileUnknownSave(session, port, editorKey);
       setReconciliation(found);
       if (found.kind === 'applied') return found.draft;
-    }
+    } else followStored();
     return saved;
   }
 
@@ -151,7 +167,8 @@ export function DraftEditor({ session, port, editorKey, editor, brands, features
     if (!(await mayMakeAnother())) return;
     setReconciliation(null);
     const saved = await session.saveAsCopy(referenceSavePort(port, features), editorKey);
-    if (saved) onSaved?.(saved.id);
+    if (saved) finish(saved.id);
+    else followStored();
   }
 
   async function copyText() {
@@ -217,7 +234,9 @@ export function DraftEditor({ session, port, editorKey, editor, brands, features
         <p className="soc-note" role="status">
           {reconciliation.kind === 'applied' && 'Checked: your save was stored.'}
           {reconciliation.kind === 'not-applied' && 'Checked: the save did not happen. Your text is kept; save again when ready.'}
-          {reconciliation.kind === 'not-seen' && 'Checked: no draft with exactly this text is in the library. The save may still arrive, so saving again could make a second one. Your text is kept.'}
+          {reconciliation.kind === 'not-seen' && (canRepeat
+            ? 'Checked: no draft with exactly this text is in the library. The save may still arrive, but saving again will not make a second one. Your text is kept.'
+            : 'Checked: no draft with exactly this text is in the library. The save may still arrive, so saving again could make a second one. Your text is kept.')}
           {reconciliation.kind === 'changed' && 'Checked: a different version is stored now. Load their version or save yours as a copy.'}
           {reconciliation.kind === 'unavailable' && 'Could not check: the Social service is unreachable. Your text is kept.'}
           {reconciliation.kind === 'possible-match' && (

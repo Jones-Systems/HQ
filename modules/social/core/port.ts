@@ -31,6 +31,8 @@ export const DEFAULT_BRAND_ID = 'default';
 export const FEATURE_HQ_EDITORIAL_TIMEBOX = 'hq-editorial-timebox-v1';
 export const FEATURE_HQ_REFERENCES = 'hq-references-v1';
 export const FEATURE_HQ_BRAND_PROJECT = 'hq-brand-project-v1';
+/** A new draft may carry a `request_id`; saving again with the same one returns the draft it already made. */
+export const FEATURE_HQ_DRAFT_REQUEST = 'hq-draft-request-v1';
 
 /**
  * Fields that exist only as proposals to the Social service owner
@@ -107,7 +109,8 @@ export interface WorkspaceSnapshot {
 }
 
 export type DraftFields = Omit<Draft, 'id' | 'version' | 'updated_at'>;
-export type SaveDraft = DraftFields & ({ id?: undefined } | { id: string; version: number });
+/** `request_id` (32 lowercase hex digits) is sent only to a service that advertises `hq-draft-request-v1`. */
+export type SaveDraft = DraftFields & ({ id?: undefined; request_id?: string } | { id: string; version: number });
 
 export type PortError =
   | { kind: 'invalid'; message: string }

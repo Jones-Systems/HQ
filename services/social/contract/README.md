@@ -7,7 +7,7 @@ this directory is a contract artifact, not a runtime library.
 `exchanges/*.json` have schema `hq.social.exchange/v1`. They are ordered captures of actual requests and
 responses from a disposable HTTP service, covering every route and the key errors: the workspace snapshot,
 samples, brand creation, draft create, update (links and slot preserved), conflict, unknown field, repeated
-link, clearing links and slot, a queued run, a succeeded and a failed run, an invalid run, a token mismatch,
+link, clearing links and slot, a new draft asked for twice with one request ID, a queued run, a succeeded and a failed run, an invalid run, a token mismatch,
 refused host and origin, a wrong content type, 405 and 404. `request.body_utf8` preserves the exact request
 bytes. Response headers keep native security, cache and content-length behavior; HTTP `Date` and `Server` are
 excluded as transport metadata. The fixture host header is the synthetic allowlisted `localhost`; the real

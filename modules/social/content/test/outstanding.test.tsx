@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FIXTURE_IDS, PortFailure, createFixtureWorkspace, recordCalls, resetSocialSessions, type SaveDraft } from '../../core';
+import { FEATURE_HQ_DRAFT_REQUEST, FEATURE_HQ_REFERENCES, FIXTURE_IDS, PortFailure, createFixtureWorkspace, recordCalls, resetSocialSessions, type SaveDraft } from '../../core';
 import { SocialContent } from '..';
 
 // Saves whose reply was lost, while the person keeps typing or tries again. Text must never be dropped and one save
@@ -16,8 +16,8 @@ afterEach(() => {
 
 const lostReply = () => new PortFailure({ kind: 'unknown', attemptedAt: '2026-10-20T12:00:00Z' });
 
-function setup(destination: string) {
-  const fixture = createFixtureWorkspace();
+function setup(destination: string, features?: readonly string[]) {
+  const fixture = createFixtureWorkspace({ features });
   const recorded = recordCalls(fixture.port);
   function Mount() {
     const [current, setCurrent] = useState(destination);
@@ -171,5 +171,133 @@ describe('a Social save whose reply was lost', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Archive' }));
     expect(await screen.findByText('Archive result unknown for “Sourdough starter open day”.')).toBeTruthy();
     expect(screen.queryByText(/^Could not archive/u)).toBeNull();
+  });
+});
+
+it('a new draft that finishes saving after the person moved on leaves them where they are', async () => {
+  const h = setup('library/new');
+  await screen.findByRole('heading', { name: 'New draft' });
+  h.title('Slow save');
+  let answer!: () => void;
+  const waiting = new Promise<void>((resolve) => { answer = resolve; });
+  vi.spyOn(h.recorded.port, 'saveDraft').mockImplementationOnce(async (request) => { await waiting; return h.port.saveDraft(request); });
+  h.press('Save draft');
+  h.press('Back to all drafts');
+  fireEvent.click(await screen.findByRole('button', { name: /^Sourdough starter open day/u }));
+  await screen.findByRole('heading', { name: 'Edit draft' });
+  const reading = h.body().value;
+  await act(async () => { answer(); });
+  await waitFor(() => expect(h.stored(() => true).some((draft) => 'title' in draft && draft.title === 'Slow save')).toBe(true));
+  expect(h.body().value).toBe(reading);
+  h.press('Back to all drafts');
+  fireEvent.click(await screen.findByRole('button', { name: 'New draft' }));
+  expect((await screen.findByLabelText('Title') as HTMLInputElement).value).toBe('');
+});
+
+describe('a new draft whose reply was lost, with a service that recognises a repeated save', () => {
+  const features = [FEATURE_HQ_REFERENCES, FEATURE_HQ_DRAFT_REQUEST];
+
+  /** A new draft was sent, its reply was lost, and Check did not find it. */
+  async function sentAndNotSeen() {
+    const h = setup('library/new', features);
+    await screen.findByRole('heading', { name: 'New draft' });
+    h.title('Late arrival');
+    h.type('First text');
+    const late = h.delayNextSave();
+    h.press('Save draft');
+    expect(await screen.findByText('Save result unknown')).toBeTruthy();
+    h.press('Check');
+    expect(await screen.findByText(/saving again will not make a second one/u)).toBeTruthy();
+    return { ...h, late, mine: () => h.stored((draft) => /First text|Newer text/u.test(draft.body)) };
+  }
+
+  it('saving again leaves one draft, even when the first save arrives after it', async () => {
+    const h = await sentAndNotSeen();
+    h.press('Save draft');
+    await screen.findByRole('heading', { name: 'Edit draft' });
+    await h.late.arrive();
+    expect(h.mine()).toMatchObject([{ title: 'Late arrival', body: 'First text', version: 1 }]);
+  });
+
+  it.each(['before', 'after'])('newer text ends up in the one draft when the first save arrives %s saving again', async (when) => {
+    const h = await sentAndNotSeen();
+    h.type('Newer text');
+    h.press('Check');
+    await screen.findByText(/saving again will not make a second one/u);
+    if (when === 'before') await h.late.arrive();
+    h.press('Save draft');
+    await screen.findByRole('heading', { name: 'Edit draft' });
+    await waitFor(() => expect(h.mine()).toMatchObject([{ title: 'Late arrival', body: 'Newer text' }]));
+    if (when === 'after') await h.late.arrive();
+    expect(h.mine()).toMatchObject([{ body: 'Newer text' }]);
+    expect(h.body().value).toBe('Newer text');
+    expect(screen.queryByText('Save result unknown')).toBeNull();
+  });
+
+  it('does not overwrite a change made elsewhere to the draft the first save had made', async () => {
+    const h = await sentAndNotSeen();
+    h.type('Newer text');
+    h.press('Check');
+    await screen.findByText(/saving again will not make a second one/u);
+    const made = await h.late.arrive();
+    h.controls.editElsewhere(made.id, { body: 'Newer text from elsewhere' });
+    h.press('Save draft');
+    expect(await screen.findByText('Changed elsewhere.')).toBeTruthy();
+    expect(screen.queryByText(/Could not check/u)).toBeNull();
+    expect(h.body().value).toBe('Newer text');
+    expect(h.mine()).toMatchObject([{ body: 'Newer text from elsewhere', version: 2 }]);
+
+    // The text continues under the stored draft, so New draft is blank again.
+    h.press('Back to all drafts');
+    fireEvent.click(await screen.findByRole('button', { name: 'New draft' }));
+    await screen.findByRole('heading', { name: 'New draft' });
+    expect(h.body().value).toBe('');
+    h.press('Back to all drafts');
+    fireEvent.click(await screen.findByRole('button', { name: /^Late arrival/u }));
+    await waitFor(() => expect(h.body().value).toBe('Newer text'));
+    expect(screen.getByText('Changed elsewhere.')).toBeTruthy();
+  });
+
+  it('a second lost reply still leaves one draft', async () => {
+    const h = await sentAndNotSeen();
+    h.loseNextReply();
+    h.press('Save draft');
+    expect(await screen.findByText('Save result unknown')).toBeTruthy();
+    await h.late.arrive();
+    h.press('Check');
+    await screen.findByText(/A draft with exactly this text now exists/u);
+    h.press('Open it');
+    await screen.findByRole('heading', { name: 'Edit draft' });
+    expect(h.mine()).toHaveLength(1);
+  });
+
+  it('a refused repeat was never stored, so the corrected text can still be saved', async () => {
+    const h = await sentAndNotSeen();
+    h.type('Newer text');
+    h.press('Check');
+    await screen.findByText(/saving again will not make a second one/u);
+    h.controls.failNext('saveDraft', { kind: 'invalid', message: 'Unknown brand' });
+    h.press('Save draft');
+    await screen.findByRole('heading', { name: 'Edit draft' });
+    expect(h.mine()).toMatchObject([{ body: 'Newer text', version: 1 }]);
+  });
+
+  it('“Save mine as a copy” pressed again leaves one copy', async () => {
+    const h = setup(`library/${FIXTURE_IDS.openDay}`, features);
+    await screen.findByRole('heading', { name: 'Edit draft' });
+    h.type('My rewrite');
+    h.controls.editElsewhere(FIXTURE_IDS.openDay, { body: 'Their rewrite' });
+    h.press('Save draft');
+    await screen.findByText('Changed elsewhere.');
+    const late = h.delayNextSave();
+    h.press('Save mine as a copy');
+    expect(await screen.findByText('Save result unknown')).toBeTruthy();
+    h.press('Check');
+    await screen.findByText(/saving again will not make a second one/u);
+    h.press('Save mine as a copy');
+    await waitFor(() => expect(screen.queryByText('Save result unknown')).toBeNull());
+    await late.arrive();
+    expect(h.stored((draft) => draft.body === 'My rewrite')).toHaveLength(1);
+    expect(h.stored((draft) => draft.id === FIXTURE_IDS.openDay)[0]).toMatchObject({ body: 'Their rewrite' });
   });
 });
