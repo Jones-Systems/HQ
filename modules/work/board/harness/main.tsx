@@ -8,7 +8,7 @@ import { createDraftStore, DraftsPanel, QuickCapture, useCaptureShortcut } from 
 import { CardDetail, createDetailState } from '../../detail';
 import { createFeedback } from '../feedback';
 import { StatusBoard } from '../StatusBoard';
-import { SyncBanners, TypedNotices } from '../SyncStatus';
+import { KeptNotices, SyncBanners, TypedNotices } from '../SyncStatus';
 import { useUndoShortcut, WorkToasts } from '../WorkToasts';
 import './harness.css';
 
@@ -139,6 +139,7 @@ function Harness() {
           <SyncBanners store={store} state={state} />
           <DraftsPanel drafts={drafts} store={store} feedback={feedback} />
           <TypedNotices store={store} state={state} feedback={feedback} openItemId={open} />
+          <KeptNotices store={store} state={state} feedback={feedback} of={(of) => of === null || of !== open} />
           <StatusBoard store={store} state={state} feedback={feedback} selectedId={open} onOpenItem={setOpen} onCapture={setCapture} />
         </div>
         {open && <CardDetail store={store} state={state} feedback={feedback} itemId={open} onClose={() => setOpen(null)} detail={detail} />}

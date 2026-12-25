@@ -42,6 +42,8 @@ export interface DurableSlot {
   /** Requests a save and resolves once one holding the latest entries has settled, whether it succeeded or not. */
   settle(): Promise<void>;
   status(): DurableStatus;
+  /** A change has not reached this device yet. */
+  saving(): boolean;
   onStatus(listener: () => void): () => void;
 }
 
@@ -274,6 +276,7 @@ function createHub(persistence: WorkPersistence, now: () => Date): Hub {
         },
         settle: save,
         status: () => status,
+        saving: () => saving,
         onStatus(listener) {
           listeners.add(listener);
           return () => void listeners.delete(listener);
@@ -364,7 +367,7 @@ function textOf(writes: readonly unknown[], typed: readonly TypedText[]): TypedT
       const at = found.findIndex((other) => other.itemId === itemId && other.field === field);
       const text = shownText(patch[field]);
       const base = at >= 0 ? found[at]!.base : validItem(entry.base) ? shownText((entry.base as Values)[field]) : null;
-      found.splice(at >= 0 ? at : found.length, at >= 0 ? 1 : 0, { itemId, field, text, base, ...(entry.state === 'queued' ? { asked: text } : { taken: text }) });
+      found.splice(at >= 0 ? at : found.length, at >= 0 ? 1 : 0, { itemId, field, text, base });
     }
   }
   return [...typed, ...found];
@@ -390,11 +393,8 @@ function withoutText(entry: QueuedWrite): QueuedWrite[] {
 /** Text whose base is missing or damaged is still the person's text. */
 function readTyped(value: unknown): TypedText | null {
   if (!isRecord(value) || !isText(value.itemId) || !oneOf(value.field, TEXT_FIELDS) || typeof value.text !== 'string') return null;
-  const { itemId, field, text, base, asked, taken } = value;
-  return {
-    itemId, field, text, base: typeof base === 'string' ? base : null,
-    ...(typeof asked === 'string' ? { asked } : {}), ...(typeof taken === 'string' ? { taken } : {}),
-  };
+  const { itemId, field, text, base } = value;
+  return { itemId, field, text, base: typeof base === 'string' ? base : null };
 }
 
 function validAnchor(value: unknown): boolean {
@@ -439,7 +439,7 @@ function readQueued(value: unknown): QueuedWrite | null {
   const write = readWrite(value.write, false);
   if (!write || write.op === 'create') return null;
   if (!isText(value.queueId) || !isText(value.requestId) || !isText(value.queuedAt)) return null;
-  if (!oneOf(value.state, ['queued', 'sending', 'conflict', 'rejected'] as const)) return null;
+  if (!oneOf(value.state, ['queued', 'kept', 'sending', 'conflict', 'rejected'] as const)) return null;
   if (!validBase(write, value.base)) return null;
   const entry: QueuedWrite = { queueId: value.queueId, requestId: value.requestId, write, base: value.base as QueuedWrite['base'], queuedAt: value.queuedAt, state: value.state };
   if (value.state === 'conflict') {

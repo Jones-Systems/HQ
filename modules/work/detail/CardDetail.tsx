@@ -7,7 +7,7 @@ import {
 } from '../core';
 import { changeStatus, failureMessage, isTyping, reportWrite } from '../board/actions';
 import type { Feedback } from '../board/feedback';
-import { QueuedNotice, stuckWrites } from '../board/SyncStatus';
+import { KeptNotices, QueuedNotice, stuckWrites } from '../board/SyncStatus';
 import { KindIcon } from '../theme';
 import { Checklist } from './Checklist';
 import { ChipPicker } from './ChipPicker';
@@ -227,6 +227,7 @@ export function CardDetail({ store, state, feedback, itemId, onClose, now, detai
         {stuckWrites(state).filter(({ write }) => 'id' in write && write.id === itemId).map((entry) => (
           <div className="work-detail-notice" key={entry.queueId}><QueuedNotice entry={entry} store={store} state={state} live="assertive" /></div>
         ))}
+        <KeptNotices store={store} state={state} feedback={feedback} of={(of) => of === itemId} />
         <Present show={!!item.archived_at} motion="drop" as="div" className="work-detail-notice">
           <InlineNotice tone="neutral" variant="bar" live="polite" title="Archived" actions={[{ label: 'Restore', onAction: () => void archive() }]}>
             not on the board; archive is not Done

@@ -1,10 +1,10 @@
 import { forwardRef, useEffect, useId, useRef, type FormEvent } from 'react';
 import { Button, StatusChip } from '@hq/ui';
 import { reportWrite } from '../board';
-import { DRAFT_LABEL, draftScopeNote, useDrafts, landCapture, nextTitle, suggestDate } from '../capture';
-import { DATE_KIND_LABEL, DEFAULT_SETTINGS, formatValue, LIMITS, plannerToday, type NewItemFields, type WorkState } from '../core';
+import { draftScopeNote, keepAsHqDraft, landCapture, reportUnsaved, suggestDate, UNREACHABLE, useDrafts } from '../capture';
+import { DATE_KIND_LABEL, DEFAULT_SETTINGS, formatValue, LIMITS, plannerToday, type NewItemFields, type WorkState, type WriteOutcome } from '../core';
 import { PlusIcon } from './icons';
-import { useWorkUi, type WorkSession } from './session';
+import { useWorkUi, type CaptureDraft, type WorkSession } from './session';
 
 /** The toolbar capture's promise: one planning record into Inbox, nothing started. It is the field's description. */
 export const TOOLBAR_CAPTURE_NOTE = 'Adds a title to the top of Inbox. Saves a planning record only; nothing starts.';
@@ -48,12 +48,11 @@ export const ToolbarCapture = forwardRef<HTMLInputElement, ToolbarCaptureProps>(
   const keepAsDraft = () => {
     if (ui.getState().capture.sending) return;
     if (!title) { ui.setCapture({ error: 'A title is required.' }); return; }
-    try { drafts.add(fields()); }
+    try { keepAsHqDraft(feedback, drafts, fields()); }
     catch (cause) {
       ui.setCapture({ error: cause instanceof Error ? cause.message : 'Could not keep this draft. Keep your text open.' });
       return;
     }
-    feedback.push({ message: `Kept “${title}” as an HQ draft`, meta: `${DRAFT_LABEL} · ${draftScopeNote(drafts.getState())}`, tone: 'info' });
     ui.setCapture({ text: '', date: null, unavailable: false, error: null });
   };
 
@@ -61,28 +60,32 @@ export const ToolbarCapture = forwardRef<HTMLInputElement, ToolbarCaptureProps>(
     if (ui.getState().capture.sending) return;
     if (!title) { ui.setCapture({ error: 'A title is required.' }); return; }
     if (offline) { ui.setCapture({ unavailable: true }); return; }
-    ui.setCapture({ sending: true });
+    const sent = fields();
+    // The flight starts where the field was when it was sent.
+    const from = fieldRef.current?.getBoundingClientRect() ?? null;
+    // From here on the field takes the next title.
+    ui.setCapture({ text: '', date: null, unavailable: false, error: null, sending: true });
+    const notSaved = (reason: string, shown: Partial<CaptureDraft>) => {
+      const next = ui.getState().capture;
+      if (next.text || next.date) reportUnsaved(feedback, drafts, sent, reason);
+      else ui.setCapture({ text: capture.text, date: capture.date, ...shown });
+    };
+    let outcome: WriteOutcome | undefined;
     try {
-      const sent = capture.text;
-      // The flight starts where the field was when it was sent.
-      const from = fieldRef.current?.getBoundingClientRect() ?? null;
-      const outcome = await store.create(fields());
-      if (outcome.status === 'failed' && outcome.error.kind === 'unavailable') { ui.setCapture({ unavailable: true }); return; }
-      if (outcome.status === 'failed' && outcome.error.kind === 'invalid') {
-        ui.setCapture({ error: outcome.error.errors.map((e) => e.message).join(' ') });
-        return;
-      }
-      reportWrite(feedback, outcome, `Captured “${sent.trim()}” to Inbox`);
-      if (outcome.status === 'failed') return;
-      if (outcome.status === 'saved') landCapture(from, sent.trim());
-      // Only what was sent is cleared. The next title stays.
-      const current = ui.getState().capture;
-      const text = nextTitle(current.text, sent);
-      const date = current.date === capture.date ? null : current.date;
-      ui.setCapture({ ...(text || !date ? { text, date } : {}), unavailable: false, error: null });
+      outcome = await store.create(sent);
     } finally {
       ui.setCapture({ sending: false });
+      if (!outcome) notSaved('HQ could not send it.', {});
     }
+    if (outcome.status === 'failed') {
+      const { error } = outcome;
+      if (error.kind === 'unavailable') return notSaved(UNREACHABLE, { unavailable: true });
+      const reasons = error.kind === 'invalid' ? error.errors.map((e) => e.message).join(' ') : null;
+      if (reasons === null) reportWrite(feedback, outcome, '');
+      return notSaved(reasons ?? 'The Planner refused it.', { error: reasons });
+    }
+    reportWrite(feedback, outcome, `Captured “${title}” to Inbox`);
+    if (outcome.status === 'saved') landCapture(from, title);
   };
 
   const onSubmit = (event: FormEvent) => {
