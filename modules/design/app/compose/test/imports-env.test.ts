@@ -463,6 +463,46 @@ describe('large accepted PNGs get a deterministic thumbnail in the same atomic i
     assert.deepEqual(resolved.bytes, thumb.bytes);
   });
 
+  it('shares a thumbnail across distinct large greyscale PNGs without merging captures or undo history', async () => {
+    const f = setup();
+    const image = { width: 1024, height: 1024, colorType: 0, depth: 16, level: 0, samples: new Uint8Array(MIB2).fill(0x80) } as const;
+    const files = [1, 3].map((idatChunks): Picked => ({
+      name: `grey-${idatChunks}.png`, mediaType: 'image/png', bytes: buildPng({ ...image, idatChunks }),
+    }));
+    const captures = files.map((file) => sha(file.bytes));
+    assert.notEqual(captures[0], captures[1]);
+    assert.ok(files.every((file) => file.bytes.length > MIB2));
+    f.pick(...files);
+    await f.controller.choose();
+    await f.controller.apply();
+    assert.equal(f.controller.getState().status, 'applied');
+    assert.equal(f.commitCount(), 1);
+    const ops = f.double.commits[0]!.ops;
+    const content = await f.content();
+    assert.deepEqual(content.versions.map((version) => version.capture.captureDigest), captures);
+    const [first, second] = content.versions;
+    assert.notEqual(first!.id, second!.id);
+    assert.ok(first!.thumbnail);
+    assert.deepEqual(second!.thumbnail, first!.thumbnail);
+    const blobs = blobsOf(ops);
+    assert.equal(blobs.length, 3, 'two original images and one shared preview');
+    const thumb = blobs.find((blob) => blob.digest === first!.thumbnail!.digest)!;
+    assert.ok(thumb && thumb.bytes.length <= MIB2);
+    assert.deepEqual(dimensions(thumb.bytes), [512, 512]);
+    assert.ok(ops.indexOf(thumb) < ops.findIndex((op) => op.op === 'put-document' && op.key === CONTENT_DOCUMENT));
+
+    const importId = f.controller.getState().history[0]!.importId;
+    f.pick(...files);
+    await f.controller.choose();
+    await f.controller.apply();
+    assert.equal(f.commitCount(), 1, 'identical re-pick is a no-op');
+    await f.controller.undo(importId);
+    assert.equal(f.controller.getState().history[0]!.undone, true);
+    assert.deepEqual(await f.content(), content, 'undo retains both immutable versions');
+    const resolved = await createWorkspaceThumbnailPort(f.documents).readThumbnail(first!.thumbnail, new AbortController().signal);
+    assert.equal(sha(resolved.bytes), thumb.digest);
+  });
+
   it('keeps rights, provenance and deterministic IDs on the imports records; the thumbnail is a pure function of the image', async () => {
     const [a, b] = [setup(), setup()];
     const file = large('poster.png', 3);
@@ -670,16 +710,54 @@ describe('the content link plans thumbnails inside the host limits', () => {
     assert.equal(thumbsIn((await link.plan(ops, read, context({ remainingOps: 2 }))).ops).length, 1);
   });
 
-  it('decodes at most 150 million source pixels per batch; later versions get no thumbnail', async () => {
+  it('skips images above the per-image ceiling before reading them and keeps the budget for eligible images', async () => {
     const { link, ops, read } = await linkInputs([
       { n: 1, width: 10_000, height: 10_000, digest: digest(1) }, { n: 2, width: 10_000, height: 10_000, digest: digest(2) },
       { n: 3, width: 900, height: 600, digest: digest(3) },
     ]);
     const reads: string[] = [];
     const planned = await link.plan(ops, read, context({}, reads));
-    assert.deepEqual(reads, [digest(1)], 'only the first image was decoded');
-    assert.deepEqual(contentVersions(planned.ops).map((version) => version.thumbnail !== undefined), [true, false, false],
-      'once the pixel ceiling is hit, no later version is decoded');
+    assert.deepEqual(reads, [digest(3)]);
+    assert.deepEqual(contentVersions(planned.ops).map((version) => version.thumbnail !== undefined), [false, false, true]);
+  });
+
+  it('charges attempted decodes up to exactly 150 million pixels, even when the stream is damaged', async () => {
+    const { link, ops, read } = await linkInputs([
+      ...[1, 2, 3].map((n) => ({ n, width: 10_000, height: 5_000, digest: digest(n) })),
+      { n: 4, width: 900, height: 600, digest: digest(4) },
+    ]);
+    const reads: string[] = [];
+    const planned = await link.plan(ops, read, context({ readBlob: async (id) => {
+      reads.push(id);
+      if (id === digest(4)) return source;
+      // A header without a complete stream exercises accounting without allocating 150 million pixels.
+      const damaged = new Uint8Array(3_000_000);
+      damaged.set(syntheticImportPng(10_000, 5_000, reads.length));
+      return damaged;
+    } }));
+    assert.deepEqual(reads, [digest(1), digest(2), digest(3)]);
+    assert.deepEqual(contentVersions(planned.ops).map((version) => version.thumbnail), [undefined, undefined, undefined, undefined]);
+  });
+
+  it('refuses a stored PNG whose header disagrees with the dimensions used to reserve work', async () => {
+    const { link, ops, read } = await linkInputs([{ n: 1, width: 90, height: 60, digest: digest(1) }]);
+    const planned = await link.plan(ops, read, context());
+    assert.deepEqual(planned.ops.map((op) => op.op), ['put-document']);
+    assert.equal(contentVersions(planned.ops)[0]!.thumbnail, undefined);
+  });
+
+  it('spends just one blob operation on identical output, leaving room for the next image', async () => {
+    const { link, ops, read } = await linkInputs([1, 2, 3].map((n) => ({ n, width: 900, height: 600, digest: digest(n) })));
+    const split = buildPng({ width: 900, height: 600, seed: 2, level: 0, idatChunks: 3 });
+    const planned = await link.plan(ops, read, context({
+      remainingOps: 3,
+      readBlob: async (id) => id === digest(1) ? source : id === digest(2) ? split : largeImportPng(3),
+    }));
+    assert.deepEqual(planned.ops.map((op) => op.op), ['put-blob', 'put-blob', 'put-document']);
+    const previews = contentVersions(planned.ops).map((version) => version.thumbnail);
+    assert.ok(previews.every(Boolean));
+    assert.deepEqual(previews[0], previews[1]);
+    assert.notDeepEqual(previews[0], previews[2]);
   });
 
   it('a source that cannot be read, or a reader that throws, links with no thumbnail', async () => {

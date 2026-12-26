@@ -490,7 +490,7 @@ Importing a PNG makes it a project version, so Projects, Gallery, Compare and An
 
 - Each live image record becomes one view (`screen`) and one version in the project's content document. The
   version has `origin: 'imported'`, the label `Imported <name>`, a capture binding of route `imported/<name>`,
-  the image size at device pixel ratio 1 and the PNG digest, and a `thumbnail` PreviewRef at the PNG blob.
+  the image size at device pixel ratio 1 and the original PNG digest, and an optional `thumbnail` PreviewRef.
   View and version IDs derive from the import record, so the same record always maps to the same IDs.
 - The content document is written in the same atomic `import.commit` as the Imports records and the journal
   event. Either all of it lands or none. The write is append-only and checked with `assertAppendOnly`.
@@ -504,7 +504,8 @@ Importing a PNG makes it a project version, so Projects, Gallery, Compare and An
   - `png-thumbnail.ts` downsamples it in the renderer with no dependency and no native call: at most 512 px on the
     long side, exact integer box averaging in premultiplied alpha, written as 8-bit RGBA with zlib *stored* blocks
     so the bytes and digest are identical on every platform. It reads 8-bit grey, RGB, palette, grey+alpha and
-    RGBA, not interlaced, up to 50 million source pixels. Compressed data reaches the inflater on demand in
+    RGBA, plus 16-bit grey and RGB. All must be non-interlaced and at most 50 million source pixels.
+    The decoder averages 16-bit samples before rounding to 8 bits. Compressed data reaches the inflater on demand in
     16 KiB slices. Scanlines are processed as they arrive, and decoding cancels the stream when output exceeds
     the header's scanline byte count. A single slice can produce about 17 MB of buffered output in an inflater
     that processes it in one step. Total memory also includes the source bytes, chunk views, inflater state,
@@ -514,13 +515,17 @@ Importing a PNG makes it a project version, so Projects, Gallery, Compare and An
   - The thumbnail is a `put-blob` (`image/png`) in the same `import.commit`, placed before the project content
     document that points at it. The version's `capture.captureDigest` stays the digest of the full image; marks
     bind to the real pixels, never to the thumbnail. The thumbnail digest is a pure function of the image bytes.
+    A generated digest needs at most one blob write per batch. Captures retain separate versions even if their
+    thumbnails match.
   - The blob is read from the batch, or, when the importer skipped it because it is already stored (for example
     taking the incoming file after a conflict), from storage by digest.
-  - It is optional and never the reason an import fails. An unsupported or damaged PNG (16-bit, indexed below 8
-    bits, interlaced, colour-key transparency, a bad checksum, a truncated or oversized stream), an unreadable
-    source, a batch that has no room, or more than 150 million source pixels already decoded in the batch links
-    the version with no thumbnail, as before. The room check reserves the content documents' growth and one
-    operation each, so the batch limits below are never reached because of a thumbnail.
+  - A source above the per-image ceiling is skipped before a blob read or a charge to the batch. The planner
+    checks the PNG dimensions against the version before decoding. Decode attempts, including damaged streams,
+    count toward a batch limit of 150 million pixels.
+  - The thumbnail is optional. Unsupported variants include 16-bit alpha, indexed below 8 bits, interlacing and
+    colour-key transparency. These still link without a thumbnail, as do damaged PNGs, missing or mismatched
+    sources and images that exceed the remaining budget. The planner reserves space for content document
+    growth and one operation per document so thumbnails cannot push the batch over the host limits.
   - An identical re-pick plans nothing, so it generates nothing. Versions are immutable: a version linked earlier
     without a thumbnail is not back-filled.
 - A project whose content is read-only (saved by a newer HQ) cannot be linked: the commit fails as `read-only`

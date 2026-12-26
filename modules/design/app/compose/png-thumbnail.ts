@@ -4,7 +4,7 @@
  * The Projects thumbnail port refuses a preview over `DEFAULT_LIMITS.maxThumbnailBytes` (2 MiB). An accepted PNG larger
  * than that is therefore downsampled here, in the renderer, with no dependency, no canvas and no native call:
  *
- *  - Decode: non-interlaced 8-bit grey, RGB, palette, grey+alpha and RGBA, plus 16-bit RGB, streamed
+ *  - Decode: non-interlaced 8-bit grey, RGB, palette, grey+alpha and RGBA, plus 16-bit grey and RGB, streamed
  *    through the platform `DecompressionStream`. Every chunk CRC is verified. The compressed data is handed to the
  *    inflater in 16 KiB slices, only when it asks for more, and decoding stops (and cancels the stream) as soon as the
  *    inflated output exceeds what the header promises. A platform that inflates each slice in one step can buffer
@@ -192,7 +192,7 @@ async function parsePng(source: Uint8Array, maxSourcePixels: number, pace: Pace)
       const [depth, colorType, compression, filter, interlace] = [data[8]!, data[9]!, data[10]!, data[11]!, data[12]!];
       if (width < 1 || height < 1 || width > MAX_SOURCE_SIDE || height > MAX_SOURCE_SIDE || width * height > maxSourcePixels) return null;
       if (!(colorType in CHANNELS) || compression !== 0 || filter !== 0 || interlace !== 0) return null;
-      if (depth !== 8 && (depth !== 16 || colorType !== 2)) return null;
+      if (depth !== 8 && !(depth === 16 && (colorType === 0 || colorType === 2))) return null;
       const bytesPerPixel = CHANNELS[colorType]! * (depth / 8);
       header = { width, height, depth, colorType: colorType as Header['colorType'], bytesPerPixel };
     } else if (header === null) {
@@ -337,14 +337,15 @@ function accumulate(row: Uint8Array, parsed: Parsed, columns: Uint32Array, bins:
   const { width, depth, colorType, bytesPerPixel, palette } = parsed;
   const base = ty * tw;
   if (depth === 16) {
-    // The supported 16-bit RGB pixels are opaque, so the bins can sum samples directly.
+    // Both supported 16-bit formats are opaque. Keep full sample precision until the final division.
     for (let x = 0; x < width; x += 1) {
       const at = 1 + x * bytesPerPixel;
       const bin = base + columns[x]!;
+      const first = (row[at]! << 8) | row[at + 1]!;
       bins.count[bin]! += 1;
-      bins.r[bin]! += (row[at]! << 8) | row[at + 1]!;
-      bins.g[bin]! += (row[at + 2]! << 8) | row[at + 3]!;
-      bins.b[bin]! += (row[at + 4]! << 8) | row[at + 5]!;
+      bins.r[bin]! += first;
+      bins.g[bin]! += colorType === 0 ? first : (row[at + 2]! << 8) | row[at + 3]!;
+      bins.b[bin]! += colorType === 0 ? first : (row[at + 4]! << 8) | row[at + 5]!;
     }
     return;
   }
@@ -413,7 +414,6 @@ async function downsample(parsed: Parsed, tw: number, th: number, inflate: NonNu
   }
   if (received !== expected || y !== height) return null;
 
-  const rgb16 = depth === 16;
   const out = new Uint8Array(th * (1 + tw * 4));
   for (let ty = 0; ty < th; ty += 1) {
     const rowAt = ty * (1 + tw * 4);
@@ -424,10 +424,10 @@ async function downsample(parsed: Parsed, tw: number, th: number, inflate: NonNu
       const sumA = bins.a[bin]!;
       if (count === 0) return null;
       const at = rowAt + 1 + tx * 4;
-      out[at + 3] = rgb16 ? 255 : floorDiv(2 * sumA + count, 2 * count);
+      out[at + 3] = depth === 16 ? 255 : floorDiv(2 * sumA + count, 2 * count);
       // 65535 / 255 = 257, so the 16-bit average is scaled with a single rounding step.
       // MAX_SOURCE_SIDE squared times (2 * 65_535 + 257) is below 2^48, even with a higher pixel limit.
-      const denominator = rgb16 ? count * 257 : sumA;
+      const denominator = depth === 16 ? count * 257 : sumA;
       if (denominator === 0) continue;
       out[at] = floorDiv(2 * bins.r[bin]! + denominator, 2 * denominator);
       out[at + 1] = floorDiv(2 * bins.g[bin]! + denominator, 2 * denominator);

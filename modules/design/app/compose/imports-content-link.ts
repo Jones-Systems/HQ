@@ -23,8 +23,9 @@ import { parseViewId, parseVersionId, projectId as contentProjectId, type Versio
 import { ReadOnlyContentError, type ProjectContentRepository } from '../../projects/src/repository.ts';
 import { SCHEMAS, type Sha256Digest, type WriteOp } from '../../imports/src/contract.ts';
 import type { ImportedRecord, ViewVersionDocument } from '../../imports/src/importer.ts';
+import { checkPng } from '../../imports/src/media.ts';
 import { sha256Hex } from './canonical.ts';
-import { pngThumbnail, pngThumbnailSize } from './png-thumbnail.ts';
+import { PNG_THUMBNAIL_DEFAULTS, pngThumbnail, pngThumbnailSize } from './png-thumbnail.ts';
 import { blobCanonicalBytes, type ImportsCommitLink, type ImportsLinkContext } from './imports-storage.ts';
 
 const RECORDS = 'imports/records/';
@@ -88,13 +89,17 @@ function createThumbnailPlanner(ops: readonly WriteOp[], context: ImportsLinkCon
   async function generate(content: ImageContent): Promise<ThumbnailRef | null> {
     if (context === undefined || exhausted) return null;
     const pixels = content.w * content.h;
-    if (!Number.isSafeInteger(pixels) || pixels < 1) return null;
+    // A source the decoder cannot admit must not exhaust the budget for subsequent images.
+    if (pixels > PNG_THUMBNAIL_DEFAULTS.maxSourcePixels) return null;
     // The encoded size follows from the dimensions, so a thumbnail that cannot fit is refused before any decoding.
     const expected = pngThumbnailSize(content.w, content.h);
     if (expected === null || !fits(blobCanonicalBytes(expected.bytes))) return null;
     if (decodedPixels + pixels > BATCH_DECODE_PIXELS) { exhausted = true; return null; }
     const source = inBatch.get(content.digest) ?? await context.readBlob(content.digest);
     if (source === null) return null;
+    // A stored version can be read separately from its blob when resolving a conflict.
+    const header = checkPng(source);
+    if (!header.ok || header.value.w !== content.w || header.value.h !== content.h) return null;
     decodedPixels += pixels;
     const thumbnail = await pngThumbnail(source);
     if (thumbnail === null) return null;
@@ -102,8 +107,12 @@ function createThumbnailPlanner(ops: readonly WriteOp[], context: ImportsLinkCon
     // A thumbnail is optional: it may only use what the importer's own operations and the content documents leave free.
     if (!fits(cost)) return null;
     const digest = `sha256:${await sha256Hex(thumbnail.bytes)}` as Sha256Digest;
-    plannedBytes += cost;
-    blobOps.push({ op: 'put-blob', namespace: 'workspace', digest, mediaType: 'image/png', bytes: thumbnail.bytes });
+    // Distinct captures can produce identical PNG bytes. Only charge a blob once, including picked originals.
+    if (!inBatch.has(digest)) {
+      plannedBytes += cost;
+      inBatch.set(digest, thumbnail.bytes);
+      blobOps.push({ op: 'put-blob', namespace: 'workspace', digest, mediaType: 'image/png', bytes: thumbnail.bytes });
+    }
     return { digest, mediaType: 'image/png', bytes: thumbnail.bytes.length, w: thumbnail.w, h: thumbnail.h };
   }
 
