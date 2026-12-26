@@ -8,6 +8,8 @@ import { errorCode, type StoreFs } from './fs.ts';
 import { canonicalBytes } from './jcs.ts';
 import { LOCK_FORMAT, TEMP_PREFIX } from './layout.ts';
 
+const LOCK_TEMP_PREFIX = `${TEMP_PREFIX}lock-`;
+
 /** Lock nonces held by open stores in this process; a same-pid lock without one is stale. */
 const heldInProcess = new Set<string>();
 
@@ -26,7 +28,7 @@ export function defaultIsProcessAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return errorCode(error) === 'EPERM';
+    return errorCode(error) !== 'ESRCH';
   }
 }
 
@@ -57,8 +59,8 @@ export async function acquireLock(options: LockOptions): Promise<() => Promise<v
   const nonce = randomId();
   const boot = bootName(await options.bootId());
   const { fs, lockPath } = options;
-  const temp = join(options.root, `${TEMP_PREFIX}lock-${nonce}`);
-  const successorPath = (holder: Holder) => join(options.root, `${TEMP_PREFIX}lock-after-${holder.nonce}`);
+  const temp = join(options.root, `${LOCK_TEMP_PREFIX}${nonce}`);
+  const successorPath = (holder: Holder) => join(options.root, `${LOCK_TEMP_PREFIX}after-${holder.nonce}`);
   let claimed: string | null = null;
   await fs.writeNew(temp, canonicalBytes({ format: LOCK_FORMAT, pid: options.pid, nonce, boot }));
   heldInProcess.add(nonce);
@@ -73,7 +75,7 @@ export async function acquireLock(options: LockOptions): Promise<() => Promise<v
         for (const gone of holders.slice(0, -1)) await unlinkIfPresent(fs, successorPath(gone));
         return release;
       }
-      if (last && (claimed || isLive(last))) throw new StoreError('locked', 'Another writer holds the store lock', { pid: last.pid });
+      if (last && (claimed || isLive(last, options, boot, 'lock'))) throw new StoreError('locked', 'Another writer holds the store lock', { pid: last.pid });
       const path = last ? successorPath(last) : lockPath;
       try {
         await fs.link(temp, path);
@@ -101,12 +103,6 @@ export async function acquireLock(options: LockOptions): Promise<() => Promise<v
     }
   }
 
-  function isLive(holder: Holder): boolean {
-    if (holder.pid === options.pid) return heldInProcess.has(holder.nonce);
-    // After a power cut or a forced restart the lock stays, and another process often gets the same number.
-    return options.isProcessAlive(holder.pid) && !(boot !== null && holder.boot !== null && holder.boot !== boot);
-  }
-
   async function release(): Promise<void> {
     try {
       const holder = parseLock(await readOrNull(fs, lockPath));
@@ -121,6 +117,21 @@ interface Holder {
   readonly pid: number;
   readonly nonce: string;
   readonly boot: string | null;
+}
+
+function isLive(holder: Holder, options: LockOptions, boot: string | null, kind: 'lock' | 'temp'): boolean {
+  // A temp can already be visible before writeNew returns and registers its nonce.
+  if (holder.pid === options.pid && kind === 'lock') return heldInProcess.has(holder.nonce);
+  // After a power cut or a forced restart the lock stays, and another process often gets the same number.
+  if (boot !== null && holder.boot !== null && holder.boot !== boot) return false;
+  return holder.pid === options.pid || options.isProcessAlive(holder.pid);
+}
+
+/** Contenders create lock temps before taking LOCK. Incomplete payloads may still be in flight. */
+export async function canSweepRootTemp(options: LockOptions, name: string): Promise<boolean> {
+  if (!name.startsWith(LOCK_TEMP_PREFIX)) return true;
+  const holder = parseLock(await readOrNull(options.fs, join(options.root, name)));
+  return holder !== null && !isLive(holder, options, bootName(await options.bootId()), 'temp');
 }
 
 function parseLock(bytes: Uint8Array | null): Holder | null {

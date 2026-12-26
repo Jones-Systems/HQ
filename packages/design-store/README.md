@@ -52,7 +52,8 @@ installed app.
 - **Single-writer lock.** The lock file is written in full, then hard-linked into place. A lock
   whose process is gone, or that names an earlier start of the computer, is taken over by exactly one
   process, which replaces the lock file without removing it first. When it is not certain that the
-  process is gone, the lock stays. Read-only opens skip the lock.
+  process is gone, the lock stays. Cleanup also leaves other contenders' temporary files in place
+  unless a complete lock record identifies a dead owner. Read-only opens skip the lock.
 
 ## Use
 

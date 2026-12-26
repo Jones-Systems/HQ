@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { uptime } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { isStoreError } from '../src/errors.ts';
 import { nodeFs, type StoreFs } from '../src/fs.ts';
@@ -27,6 +27,49 @@ function hooked(before: (operation: string) => Promise<void>): StoreFs {
 }
 
 describe('single-writer lock', () => {
+  for (const pause of ['writeNew', 'fsyncFile'] as const) {
+    it(`keeps a contender's lock temp while it is paused in ${pause}`, async (t) => {
+      const root = scratch(t);
+      let winner: Awaited<ReturnType<typeof open>> | undefined;
+      async function overtake(path: string) {
+        if (basename(path).startsWith('.tmp-lock-')) winner = await open(root);
+      }
+      const fs: StoreFs = {
+        ...nodeFs,
+        async writeNew(path, data) {
+          await nodeFs.writeNew(path, data);
+          if (pause === 'writeNew') await overtake(path);
+        },
+        async fsyncFile(path) {
+          if (pause === 'fsyncFile') await overtake(path);
+          await nodeFs.fsyncFile(path);
+        },
+      };
+      try {
+        await assert.rejects(open(root, { fs }), (error) => isStoreError(error, 'locked'));
+        assert.ok(winner);
+        assert.deepEqual(readdirSync(root).filter((name) => name.startsWith('.tmp-lock-')), []);
+      } finally {
+        await winner?.store.close();
+      }
+    });
+  }
+
+  it('sweeps only confirmed dead lock attempts and ordinary root temps', async (t) => {
+    const root = scratch(t);
+    const payload = (pid: number, boot: string) => canonicalize({ format: 'hq.design.store.lock/v1', pid, nonce: 'attempt', boot });
+    writeFileSync(join(root, '.tmp-lock-empty'), '');
+    writeFileSync(join(root, '.tmp-lock-partial'), '{"format":');
+    writeFileSync(join(root, '.tmp-lock-after-live'), payload(20, NOW));
+    writeFileSync(join(root, '.tmp-lock-dead'), payload(30, NOW));
+    writeFileSync(join(root, '.tmp-lock-after-old'), payload(20, EARLIER));
+    writeFileSync(join(root, '.tmp-ordinary'), '');
+    const { store } = await open(root, { processId: 10, isProcessAlive: (pid) => pid === 20, bootId: async () => NOW });
+    await store.close();
+    assert.deepEqual(readdirSync(root).filter((name) => name.startsWith('.tmp-')).sort(),
+      ['.tmp-lock-after-live', '.tmp-lock-empty', '.tmp-lock-partial']);
+  });
+
   it('refuses a second writer in the same process until the first closes', async (t) => {
     const root = join(scratch(t), 'store');
     const first = await open(root);

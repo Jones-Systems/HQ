@@ -37,7 +37,7 @@ import {
   TEMP_PREFIX,
   type RootPaths,
 } from './layout.ts';
-import { acquireLock, defaultBootId, defaultIsProcessAlive } from './lock.ts';
+import { acquireLock, canSweepRootTemp, defaultBootId, defaultIsProcessAlive, type LockOptions } from './lock.ts';
 
 export const MIGRATION_MARKER_FORMAT = 'hq.design.store.migration/v1';
 const MIB = 1024 * 1024;
@@ -123,16 +123,18 @@ export async function openFileStore(options: OpenFileStoreOptions): Promise<Open
     await fs.mkdir(paths.root);
     await syncDir(fs, dirname(paths.root), ctx.probe);
   }
-  const release = await acquireLock({
+  const boot = (options.bootId ?? defaultBootId)();
+  const lock = {
     fs,
     root: paths.root,
     lockPath: paths.lock,
     pid: options.processId ?? process.pid,
     isProcessAlive: options.isProcessAlive ?? defaultIsProcessAlive,
-    bootId: options.bootId ?? defaultBootId,
-  });
+    bootId: () => boot,
+  };
+  const release = await acquireLock(lock);
   try {
-    await sweepRootTemps(ctx);
+    await sweepRootTemps(lock, ctx.probe);
     const lockedPointer = await readCurrent(fs, paths);
     if (!lockedPointer) return await initialize(ctx, release);
     await resolveInterruptedMigration(ctx, lockedPointer);
@@ -431,16 +433,14 @@ async function moveToQuarantine(ctx: Context, path: string): Promise<void> {
   ctx.quarantined.push(`quarantine/${name}`);
 }
 
-async function sweepRootTemps(ctx: Context): Promise<void> {
+async function sweepRootTemps(lock: LockOptions, probe: DurabilityProbe): Promise<void> {
+  const { fs, root } = lock;
   let removed = false;
-  for (const name of await listOrEmpty(ctx.fs, ctx.paths.root)) {
-    // Held under the writer lock, so any remaining temp (including a crashed lock attempt) is stale.
-    if (name.startsWith(TEMP_PREFIX)) {
-      await ctx.fs.unlink(join(ctx.paths.root, name));
-      removed = true;
-    }
+  for (const name of await listOrEmpty(fs, root)) {
+    if (!name.startsWith(TEMP_PREFIX) || !(await canSweepRootTemp(lock, name))) continue;
+    if (await unlinkIfPresent(fs, join(root, name))) removed = true;
   }
-  if (removed) await syncDir(ctx.fs, ctx.paths.root, ctx.probe);
+  if (removed) await syncDir(fs, root, probe);
 }
 
 async function nextGenerationIndex(ctx: Context): Promise<number> {
