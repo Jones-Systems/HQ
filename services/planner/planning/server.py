@@ -22,6 +22,7 @@ import hashlib
 import ipaddress
 import json
 import re
+import threading
 import traceback
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as BaseThreadingHTTPServer
@@ -62,6 +63,9 @@ _CONTENT_LENGTH_RE = re.compile(r"[0-9]{1,16}")
 
 
 class ThreadingHTTPServer(BaseThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128
+
     def server_bind(self):
         # Reverse DNS can stall loopback startup; only bound address metadata is needed.
         TCPServer.server_bind(self)
@@ -117,11 +121,33 @@ class PlanningApp:
 
     def __init__(self, store: Store, *, port: int, extra_hosts: tuple[str, ...] = ()):
         self.store = store
+        self._requests = threading.Condition()
+        self._active = 0
+        self._stopping = False
         self.allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
         self.allowed_hosts.update(h.lower() for h in extra_hosts)
 
-    # The handler passes lower-cased header names.
+    def stop(self) -> None:
+        """Drain application calls before closing SQLite, without waiting for idle sockets."""
+        with self._requests:
+            self._stopping = True
+            self._requests.wait_for(lambda: self._active == 0)
+
     def handle(self, method: str, raw_path: str, headers: dict, body: bytes) -> Response:
+        with self._requests:
+            if self._stopping:
+                return error(503, "shutting_down", "Planner is shutting down.")
+            self._active += 1
+        try:
+            return self._handle(method, raw_path, headers, body)
+        finally:
+            with self._requests:
+                self._active -= 1
+                if self._active == 0:
+                    self._requests.notify_all()
+
+    # The handler passes lower-cased header names.
+    def _handle(self, method: str, raw_path: str, headers: dict, body: bytes) -> Response:
         host = headers.get("host", "").lower()
         if host not in self.allowed_hosts:
             return error(421, "bad_host", "Unrecognized Host header.")
@@ -277,8 +303,7 @@ class PlanningApp:
                 "Content-Disposition": 'attachment; filename="planning-export.md"'})
         match = _ITEM_RE.fullmatch(path)
         if match and match.group(2) == "/history":
-            s.get_item(match.group(1))
-            return json_response(200, {"history": s.history(match.group(1))})
+            return json_response(200, {"history": s.item_history(match.group(1))})
         if match and match.group(2) is None:
             return json_response(200, {"item": s.get_item(match.group(1))})
         return error(404, "not_found", "Unknown endpoint.")

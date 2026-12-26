@@ -6,7 +6,9 @@ from __future__ import annotations
 import base64
 import io
 import json
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from support import StoreTestCase
@@ -54,6 +56,41 @@ class AppTestCase(StoreTestCase):
         except ValueError:
             payload = resp.body
         return resp, payload
+
+
+class Shutdown(AppTestCase):
+    def test_stop_drains_active_calls_and_refuses_late_requests(self):
+        reading = threading.Event()
+        release = threading.Event()
+        draining = threading.Event()
+        snapshot = self.store.snapshot
+        wait = self.app._requests.wait
+
+        def paused_snapshot():
+            reading.set()
+            self.assertTrue(release.wait(3))
+            return snapshot()
+
+        def wait_for_request(timeout=None):
+            draining.set()
+            self.assertTrue(wait(timeout=3))
+
+        with ThreadPoolExecutor(max_workers=2) as pool, \
+                patch.object(self.store, "snapshot", paused_snapshot), \
+                patch.object(self.app._requests, "wait", wait_for_request):
+            active = pool.submit(self.call, "GET", "/api/state")
+            try:
+                self.assertTrue(reading.wait(3))
+                stopping = pool.submit(self.app.stop)
+                self.assertTrue(draining.wait(3))
+                self.assertFalse(stopping.done())
+                self.assertEqual(self.call("GET", "/api/version")[0].status, 503)
+            finally:
+                release.set()
+            self.assertEqual(active.result(timeout=3)[0].status, 200)
+            stopping.result(timeout=3)
+        self.store.close()
+        self.assertEqual(self.call("GET", "/api/version")[0].status, 503)
 
 
 class StaticFiles(AppTestCase):
@@ -532,7 +569,7 @@ class CliGuards(StoreTestCase):
             def __init__(self, address, handler):
                 self.server_address = (address[0], 43210)
 
-            def serve_forever(self):
+            def serve_forever(self, poll_interval=0.5):
                 statuses.append([apps[-1].handle("GET", "/api/version", {"host": host}, b"").status
                                  for host in (host_header, "127.0.0.3:43210")])
                 raise KeyboardInterrupt

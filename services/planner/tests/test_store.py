@@ -17,6 +17,62 @@ from planning.store import MAX_HISTORY_PER_ITEM, POSITION_STEP, Store, StoreErro
 from planning.validation import ValidationError
 
 
+class ConsistentReads(StoreTestCase):
+    def read_across_commit(self, read):
+        writer = Store(self.db_path)
+        self.addCleanup(writer.close)
+        writer.create_item({"title": "First"}, request_id="first-request")
+        selects = 0
+
+        def interleave(sql):
+            nonlocal selects
+            if sql.startswith("SELECT"):
+                selects += 1
+                if selects == 2:
+                    writer.create_item({"title": "Second"}, request_id="second-request")
+
+        self.store._conn.set_trace_callback(interleave)
+        try:
+            result = read()
+        finally:
+            self.store._conn.set_trace_callback(None)
+        self.assertEqual(self.store.version(), 2)
+        return result
+
+    def test_snapshot_keeps_items_and_version_together(self):
+        snapshot = self.read_across_commit(self.store.snapshot)
+        self.assertEqual([item["title"] for item in snapshot["items"]], ["First"])
+        self.assertEqual(snapshot["state_version"], 1)
+        self.assertEqual(len(self.store.snapshot()["items"]), 2)
+
+    def test_export_does_not_include_history_for_later_items(self):
+        data = self.read_across_commit(self.store.export)
+        self.assertTrue(self.store.preview_import(data)["valid"])
+        self.assertEqual((data["state_version"], len(data["items"]), len(data["history"])), (1, 1, 1))
+        target = Store(self.db_path.with_name("import.sqlite3"))
+        self.addCleanup(target.close)
+        self.assertEqual(target.import_data(data, "merge")[1]["imported"], 1)
+
+    def test_api_version_keeps_retention_floor_with_version(self):
+        with patch("planning.store.MAX_REMEMBERED_REQUESTS", 1):
+            result = self.read_across_commit(self.store.api_version)
+            self.assertEqual(result["state_version"], 1)
+            self.assertEqual(result["request_retention"]["evicted_through_version"], 0)
+            self.assertEqual(self.store.api_version()["request_retention"]["evicted_through_version"], 1)
+
+    def test_read_error_releases_own_transaction_only(self):
+        with patch.object(self.store, "_settings", side_effect=RuntimeError("read failed")):
+            with self.assertRaisesRegex(RuntimeError, "read failed"):
+                self.store.snapshot()
+        self.assertFalse(self.store._conn.in_transaction)
+        self.store._conn.execute("BEGIN IMMEDIATE")
+        try:
+            self.store.export()
+            self.assertTrue(self.store._conn.in_transaction)
+        finally:
+            self.store._conn.rollback()
+
+
 class CreateAndValidate(StoreTestCase):
     def test_new_store_is_empty_without_examples(self):
         snap = self.store.snapshot()
@@ -373,9 +429,36 @@ class Ordering(StoreTestCase):
         self.move("A", "next", before_id=self.ids["D"])
         self.assertEqual(self.column("next"), ["A", "D", "B", "C"])
 
+    def test_tail_swap_updates_only_two_positions(self):
+        for start in range(0, 200, 50):
+            self.store.create_batch({"items": [{"title": str(i)} for i in range(start, start + 50)]})
+        # Moving the top card to the bottom normalizes the whole column.
+        first = next(item for item in self.store.snapshot()["items"] if item["status"] == "inbox")
+        self.store.move_item(first["id"], first["revision"], "inbox", place="bottom")
+        cards = [item for item in self.store.snapshot()["items"] if item["status"] == "inbox"]
+        self.assertEqual([item["position"] for item in cards], [i * POSITION_STEP for i in range(1, 201)])
+        last = cards[-1]
+        statements = []
+        self.store._conn.set_trace_callback(statements.append)
+        try:
+            self.store.move_item(last["id"], last["revision"], "inbox", before_id=cards[-2]["id"])
+        finally:
+            self.store._conn.set_trace_callback(None)
+        self.reopen()
+        cards[-2], cards[-1] = cards[-1], cards[-2]
+        self.assertEqual(self.column("inbox"), [item["title"] for item in cards])
+        self.assertEqual(self.store.history(last["id"])[0]["action"], "reordered")
+        self.assertEqual(sum(sql.startswith("UPDATE items SET position=") for sql in statements), 2)
+
     def test_move_across_columns_with_anchor(self):
         x = self.create(title="X", status="active")
-        _, payload, _ = self.store.move_item(x["id"], x["revision"], "next", after_id=self.ids["B"])
+        statements = []
+        self.store._conn.set_trace_callback(statements.append)
+        try:
+            _, payload, _ = self.store.move_item(x["id"], x["revision"], "next", after_id=self.ids["B"])
+        finally:
+            self.store._conn.set_trace_callback(None)
+        self.assertEqual(sum("ORDER BY position" in sql for sql in statements), 1)
         self.assertEqual(payload["item"]["status"], "next")
         self.assertEqual(payload["item"]["revision"], 2)
         self.assertEqual(self.column("next"), ["A", "B", "X", "C", "D"])

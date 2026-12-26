@@ -24,6 +24,7 @@ import re
 import sqlite3
 import threading
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import examples as _examples
@@ -285,12 +286,27 @@ class Store:
 
     # ------------------------------------------------------------------ reads
 
+    @contextmanager
+    def _read_transaction(self):
+        """Pin one SQLite snapshot across SELECTs, even when another Store commits."""
+        with self._lock:
+            if self._conn.in_transaction:
+                yield
+                return
+            self._conn.execute("BEGIN DEFERRED")
+            try:
+                yield
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._rollback()
+                raise
+
     def version(self) -> int:
         with self._lock:
             return self._version(self._conn)
 
     def api_version(self) -> dict:
-        with self._lock:
+        with self._read_transaction():
             return {"state_version": self._version(self._conn), **self._capabilities(self._conn)}
 
     def _capabilities(self, conn) -> dict:
@@ -300,7 +316,7 @@ class Store:
                 "request_retention": {"max": MAX_REMEMBERED_REQUESTS, "evicted_through_version": floor}}
 
     def snapshot(self) -> dict:
-        with self._lock:
+        with self._read_transaction():
             rows = self._conn.execute(f"SELECT * FROM items {_ORDER}").fetchall()
             return {
                 "items": [self._row_to_item(r) for r in rows],
@@ -316,6 +332,11 @@ class Store:
             if row is None:
                 raise StoreError(404, "not_found", "That item does not exist.")
             return self._row_to_item(row)
+
+    def item_history(self, item_id: str) -> list[dict]:
+        with self._read_transaction():
+            self.get_item(item_id)
+            return self.history(item_id)
 
     def history(self, item_id: str, limit: int = 100) -> list[dict]:
         with self._lock:
@@ -426,8 +447,13 @@ class Store:
 
         def apply(cur):
             current = self._guard(cur, item_id, revision)
-            ids = [r["id"] for r in cur.execute(
-                f"SELECT id FROM items WHERE status=? AND id<>? {_ORDER}", (status, item_id))]
+            positions = dict(cur.execute(
+                f"SELECT id, position FROM items WHERE status=? {_ORDER}", (status,)))
+            ids = list(positions)
+            old_index = None
+            if status == current["status"]:
+                old_index = ids.index(item_id)
+                ids.pop(old_index)
             anchor = after_id if after_id is not None else before_id
             if anchor is not None:
                 if anchor not in ids:
@@ -436,14 +462,15 @@ class Store:
                 index = ids.index(anchor) + (1 if after_id is not None else 0)
             else:
                 index = 0 if place == "top" else len(ids)
-            old_ids = [r["id"] for r in cur.execute(
-                f"SELECT id FROM items WHERE status=? {_ORDER}", (current["status"],))]
-            ids.insert(index, item_id)
-            if status == current["status"] and old_ids == ids:
+            if index == old_index:
                 return 200, {"item": current, "changed": []}
             next_revision = _next_revision(current["revision"])
-            for i, other in enumerate(ids):
-                cur.execute("UPDATE items SET position=? WHERE id=?", ((i + 1) * POSITION_STEP, other))
+            ids.insert(index, item_id)
+            positions[item_id] = current["position"]
+            for i, other in enumerate(ids, start=1):
+                position = i * POSITION_STEP
+                if positions[other] != position:
+                    cur.execute("UPDATE items SET position=? WHERE id=?", (position, other))
             now = utc_now()
             cur.execute("UPDATE items SET status=?, revision=?, updated_at=? WHERE id=?",
                         (status, next_revision, now, item_id))
@@ -531,7 +558,7 @@ class Store:
     # ------------------------------------------------------- export / import
 
     def export(self) -> dict:
-        with self._lock:
+        with self._read_transaction():
             return self._export(self._conn)
 
     def _export(self, conn) -> dict:
@@ -744,8 +771,9 @@ class Store:
             self._conn.execute("ROLLBACK")
 
     def replay_request(self, request_id, fingerprint, sent_after_version, mode, apply) -> tuple:
-        # This lock also covers normal mutations and stays held through resend.
-        with self._lock:
+        # Lookup reads one snapshot. Resend holds the same lock through apply(),
+        # which must be free to start its own BEGIN IMMEDIATE.
+        with self._read_transaction() if mode == "lookup" else self._lock:
             if (sent_after_version is not None and
                     (not isinstance(sent_after_version, int) or isinstance(sent_after_version, bool)
                      or not 0 <= sent_after_version <= self._version(self._conn))):

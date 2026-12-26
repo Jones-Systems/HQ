@@ -1,20 +1,31 @@
 """Binding must not wait for reverse DNS before Planner reports readiness,
 and reopening a read-only or query-only store must fail closed at startup."""
 
+import http.client
 import os
+import select
+import signal
 import socket
 import sqlite3
+import subprocess
+import sys
+import time
 import unittest
+from contextlib import closing
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from support import StoreTestCase
+from support import ROOT, StoreTestCase
 
 from planning.server import ThreadingHTTPServer
 from planning.store import Store
 
 
 class StartupTests(unittest.TestCase):
+    def test_request_threads_and_backlog(self):
+        self.assertTrue(ThreadingHTTPServer.daemon_threads)
+        self.assertEqual(ThreadingHTTPServer.request_queue_size, 128)
+
     def assert_bind_without_reverse_dns(self, server_type, bound_address):
         server = SimpleNamespace(server_address=(bound_address[0], 0))
 
@@ -39,6 +50,37 @@ class StartupTests(unittest.TestCase):
 
 
 class StoreStartupTests(StoreTestCase):
+    def test_signals_exit_cleanly_with_idle_keep_alive(self):
+        self.store.close()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(signal=sig), subprocess.Popen(
+                [sys.executable, "-m", "planning", "--data", str(self.db_path), "--port", "0"],
+                cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            ) as process:
+                try:
+                    self.assertTrue(select.select([process.stdout], [], [], 5)[0], "startup timed out")
+                    ready = process.stdout.readline()
+                    self.assertIn("Planning hub on http://", ready)
+                    host = ready.split("http://")[1].split("/")[0]
+                    with closing(http.client.HTTPConnection(host, timeout=3)) as client:
+                        client.request("GET", "/api/health")
+                        client.getresponse().read()
+                        connection = client.sock
+                        client.request("GET", "/api/version")
+                        response = client.getresponse()
+                        response.read()
+                        self.assertEqual(response.status, 200)
+                        self.assertIsNotNone(connection)
+                        self.assertIs(client.sock, connection)
+                        start = time.monotonic()
+                        process.send_signal(sig)
+                        self.assertEqual(process.wait(timeout=3), 0, process.stderr.read())
+                        self.assertLess(time.monotonic() - start, 3)
+                    self.assertFalse(self.db_path.with_suffix(".sqlite3-wal").exists())
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+
     def test_reopen_fails_closed_on_readonly_or_query_only_store(self):
         self.store.close()
         real_connect = sqlite3.connect
