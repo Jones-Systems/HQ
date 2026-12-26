@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from support import StoreTestCase
 
-from planning.store import MAX_HISTORY_PER_ITEM, POSITION_STEP, Store, StoreError
+from planning.store import MAX_HISTORY_PER_ITEM, POSITION_STEP, Store, StoreError, _MutationCursor
 from planning.validation import ValidationError
 
 
@@ -703,6 +703,40 @@ class ExportImport(StoreTestCase):
         again = self.store.import_data(data, "replace", "replace", "import-request-01", "bytes")
         self.assertEqual((again[1], again[2]), (first[1], True))
         self.assertEqual(len(self.store.list_backups()), 1)
+
+    def test_concurrent_replacement_checks_the_request_before_writing_a_backup(self):
+        self.create(title="Original")
+        data = self.store.export()
+        other = Store(self.db_path)
+        self.addCleanup(other.close)
+        execute = _MutationCursor.execute
+
+        for fingerprint in ("bytes", "changed"):
+            with self.subTest(fingerprint=fingerprint):
+                request_id = f"replace-{fingerprint}"
+                version = self.store.version()
+                backups = {entry["name"] for entry in self.store.list_backups()}
+                first = None
+
+                def commit_before_begin(cursor, sql, *parameters):
+                    nonlocal first
+                    if cursor.connection is self.store._conn and sql == "BEGIN IMMEDIATE":
+                        first = other.import_data(data, "replace", "replace", request_id, "bytes")
+                    return execute(cursor, sql, *parameters)
+
+                with patch.object(_MutationCursor, "execute", commit_before_begin):
+                    if fingerprint == "bytes":
+                        again = self.store.import_data(data, "replace", "replace", request_id, fingerprint)
+                        self.assertEqual(again, (first[0], first[1], True))
+                    else:
+                        with self.assertRaises(StoreError) as caught:
+                            self.store.import_data(data, "replace", "replace", request_id, fingerprint)
+                        self.assertEqual((caught.exception.status, caught.exception.code), (422, "request_id_reused"))
+
+                self.assertFalse(first[2])
+                self.assertFalse(self.store._conn.in_transaction)
+                self.assertEqual(self.store.version(), version + 1)
+                self.assertEqual({entry["name"] for entry in self.store.list_backups()}, backups | {first[1]["backup"]})
 
     def test_malformed_history_id_and_huge_revision_are_rejected_cleanly(self):
         self.seed()

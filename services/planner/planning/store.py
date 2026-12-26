@@ -657,12 +657,14 @@ class Store:
     def _mutate(self, request_id, fingerprint, apply) -> tuple:
         """Run ``apply`` atomically; returns (status, payload, replayed)."""
         with self._lock:
-            replay = self._replay(self._conn, request_id, fingerprint)
-            if replay is not None:
-                return replay
             cur = self._conn.cursor(factory=_MutationCursor)
             cur.execute("BEGIN IMMEDIATE")
             try:
+                # A second connection may have used this request ID before we took the lock.
+                replay = self._replay(cur, request_id, fingerprint)
+                if replay is not None:
+                    self._rollback()
+                    return replay
                 next_version = _next_state_version(self._version(cur))
                 status, payload = apply(cur)
                 cur.execute("UPDATE meta SET value=? WHERE key='state_version'", (str(next_version),))

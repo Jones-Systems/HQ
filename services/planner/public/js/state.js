@@ -83,16 +83,22 @@ function setConnection(value) {
 
 // Counts confirmed writes, so a snapshot read across one can be recognised.
 let writeSeq = 0;
+let loadSeq = 0;
+let committedLoadSeq = 0;
 // A confirmed version can still be missing changes that require a snapshot.
 let refreshPending = false;
 let refreshTimer = null;
 
 export async function load({ quiet = false } = {}) {
+  const readSeq = ++loadSeq;
   if (!quiet && state.phase !== 'ready') {
     state.phase = 'loading';
     notify();
   }
   const seq = writeSeq;
+  // This read can satisfy a queued refresh. Keep it pending until a snapshot commits.
+  clearTimeout(refreshTimer);
+  refreshTimer = null;
   try {
     const snapshot = await api.state();
     if (state.phase === 'ready' && (writeSeq !== seq || state.inFlight > 0)) {
@@ -101,6 +107,11 @@ export async function load({ quiet = false } = {}) {
       scheduleRefresh();
       return;
     }
+    if (state.phase === 'ready' && (snapshot.state_version < state.version || readSeq < committedLoadSeq)) {
+      setConnection('online');
+      return;
+    }
+    committedLoadSeq = readSeq;
     setItems(snapshot.items);
     refreshPending = false;
     clearTimeout(refreshTimer);
@@ -123,10 +134,11 @@ export async function load({ quiet = false } = {}) {
 
 function applyResult(result) {
   writeSeq += 1;
-  if (result && result.item) upsert(result.item);
-  if (result && result.settings) state.settings = result.settings;
-  let needsRefresh = Boolean(result && result.positions_rebalanced);
-  if (result && typeof result.state_version === 'number') {
+  if (result?.item) upsert(result.item);
+  if (result?.settings) state.settings = result.settings;
+  // Bulk changes advance the version while the local workspace still needs a snapshot.
+  let needsRefresh = (!result?.item && !result?.settings) || Boolean(result?.positions_rebalanced);
+  if (typeof result?.state_version === 'number') {
     const expectedOnlyOurs = result.state_version === state.version + 1;
     state.version = Math.max(state.version, result.state_version);
     // Another device changed something in between: pull the full picture.

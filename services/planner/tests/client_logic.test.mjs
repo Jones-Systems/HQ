@@ -126,6 +126,7 @@ function heldFetch() {
 }
 
 async function seed(items, version) {
+  st.state.phase = 'loading'; // Each fixture starts a new workspace, possibly at a lower version.
   st.state.inFlight = 0;
   st.state.unconfirmed = [];
   st.state.pendingIds.clear();
@@ -220,6 +221,101 @@ test('a rebalance refresh that gets HTTP 503 retries on a same-version poll', as
   await flush();
   assert.equal(calls.length, 5, 'the refresh is settled');
   await poll;
+});
+
+test('a failed restore refresh retries on a same-version poll', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const displaced = { id: 'displaced', title: 'Displaced' };
+  const items = Array.from({ length: 5001 }, (_, i) => ({ id: `restored-${i}`, title: `Restored ${i}` }));
+  const name = 'backup-20261114T120000Z.json';
+  await seed([displaced], 5);
+  const calls = heldFetch();
+
+  const restore = st.mutate({ method: 'POST', path: '/api/backups/restore', body: { name, confirm: 'replace' } });
+  assert.equal(calls[0].path, '/api/backups/restore');
+  calls[0].resolve(ok({ mode: 'replace', imported: items.length, skipped: 0, backup: 'undo.json', state_version: 6 }));
+  await restore;
+  const followUp = st.load({ quiet: true }); // The restore dialog immediately reads back.
+  assert.equal(calls[1].path, '/api/state');
+  t.mock.timers.tick(250);
+  assert.equal(calls.length, 2, 'the explicit read handles the scheduled refresh');
+  calls[1].resolve({ ok: false, status: 503, json: async () => ({ error: 'unavailable' }) });
+  await followUp;
+  assert.equal(st.state.version, 6);
+  assert.deepEqual(st.state.items, [displaced]);
+
+  const retry = st.checkServer();
+  calls[2].resolve(ok({ state_version: 6 }));
+  await flush();
+  assert.equal(calls[3]?.path, '/api/state');
+  calls[3].resolve(ok({ items, settings: SETTINGS, state_version: 6 }));
+  await retry;
+  assert.deepEqual(st.state.items, items);
+  assert.equal(st.state.byId.has(displaced.id), false);
+
+  const poll = st.checkServer();
+  calls[4].resolve(ok({ state_version: 6 }));
+  await flush();
+  assert.equal(calls.length, 5, 'the restored snapshot settles the refresh');
+  await poll;
+});
+
+test('a standalone restore schedules a refresh and a stale snapshot leaves it pending', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const displaced = { id: 'displaced' };
+  const restored = { id: 'restored' };
+  await seed([displaced], 5);
+  const calls = heldFetch();
+
+  const restore = st.mutate({ method: 'POST', path: '/api/backups/restore',
+    body: { name: 'backup-20261114T120000Z.json', confirm: 'replace' } });
+  calls[0].resolve(ok({ mode: 'replace', imported: 1, skipped: 0, backup: 'undo.json', state_version: 6 }));
+  await restore;
+  t.mock.timers.tick(250);
+  assert.equal(calls[1]?.path, '/api/state');
+  calls[1].resolve(ok({ items: [displaced], settings: SETTINGS, state_version: 5 }));
+  await flush();
+  assert.equal(st.state.version, 6);
+  assert.deepEqual(st.state.items, [displaced]);
+
+  const poll = st.checkServer();
+  calls[2].resolve(ok({ state_version: 6 }));
+  await flush();
+  assert.equal(calls[3]?.path, '/api/state');
+  calls[3].resolve(ok({ items: [restored], settings: SETTINGS, state_version: 6 }));
+  await poll;
+  assert.deepEqual(st.state.items, [restored]);
+});
+
+test('a delayed scheduled refresh cannot overwrite a newer committed poll', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const captured = { id: 'card', title: 'Capture' };
+  const edited = { ...captured, title: 'External edit' };
+  for (const delayedVersion of [6, 7]) {
+    await seed([], 5);
+    const calls = heldFetch();
+    const capture = st.mutate({ method: 'POST', path: '/api/items', body: {} });
+    calls[0].resolve(ok({ item: captured, state_version: 6, positions_rebalanced: true }));
+    await capture;
+    t.mock.timers.tick(250);
+    assert.equal(calls[1].path, '/api/state');
+
+    const poll = st.checkServer();
+    calls[2].resolve(ok({ state_version: 6 }));
+    await flush();
+    assert.equal(calls[3]?.path, '/api/state');
+    calls[3].resolve(ok({ items: [edited], settings: SETTINGS, state_version: 7 }));
+    await poll;
+    const committed = st.state.items;
+    assert.deepEqual(committed, [edited]);
+
+    const delayed = delayedVersion === 6 ? captured : edited;
+    calls[1].resolve(ok({ items: [delayed], settings: SETTINGS, state_version: delayedVersion }));
+    await flush();
+    assert.equal(st.state.version, 7);
+    assert.equal(st.state.items, committed, `delayed version ${delayedVersion} must not commit`);
+    assert.deepEqual(st.getItem(edited.id), edited);
+  }
 });
 
 test('a snapshot across another confirmed write keeps the rebalance refresh pending', async (t) => {
@@ -420,9 +516,11 @@ test('a draft whose answer was lost is re-sent through replay, even after a relo
     assert.deepEqual(stored[0].sent, { version: 4, body: calls[0].init.body });
     st.state.version = 6;
     const second = st.sendDraft(stored[0]);
-    await answerAll(calls, { value: 6 });
+    const replay = calls[1];
+    assert.equal(replay.path, '/api/requests/replay');
+    replay.resolve(ok({ outcome: 'applied_now', status: 201,
+      response: { item: { id: 'item000001', title: 'Call the plumber' }, state_version: 7 } }));
     await second;
-    const replay = calls.find((c) => c.path === '/api/requests/replay');
     assert.equal(replay.body.request_id, draft.requestId);
     assert.equal(replay.body.sent_after_version, 4);
     assert.equal(decode(replay.body.body_b64), calls[0].init.body);
