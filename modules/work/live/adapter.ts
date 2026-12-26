@@ -1,4 +1,5 @@
 import { clonePlain } from '../core/clone';
+import type { Item } from '../core/types';
 import {
   PlannerPortError, REPLAY_FEATURE,
   type Anchor, type ApplyResult, type CheckResult, type HistoryEntry, type PlannerError, type PlannerHealth, type PlannerPort,
@@ -12,7 +13,7 @@ import {
   type PlannerTransport, type ServiceResponse, type WorkMutationCall, type WorkParams, type WorkRoute, type WorkServiceParams,
 } from './transport';
 import {
-  canonicalFields, canonicalSettings, decodeCurrent, decodeError, decodeHistory, decodeReplay, decodeSettingsWrite,
+  canonicalFields, canonicalSettings, decodeCurrent, decodeError, decodeHistory, decodeItemBody, decodeReplay, decodeSettingsWrite,
   decodeSnapshot, decodeVersion, decodeWrite, deepFreeze, fieldErrors, intentKey,
 } from './wire';
 
@@ -63,6 +64,7 @@ export interface PlannerLive {
   port: PlannerPort;
   recovery: PlannerRecovery;
   ledger: LedgerView;
+  item(id: string): Promise<Item>;
   /** One explicit connection check over this adapter's transport. It reads only `GET /api/version`; deliberately not part of the port. */
   health(): Promise<PlannerHealth>;
 }
@@ -131,14 +133,16 @@ export function createPlannerLive(transport: PlannerTransport): PlannerLive {
   }
 
   /**
-   * A read: any failure to get a well-formed 2xx is `unavailable` with its reason, except a 404 for an item. No answer
-   * is `unreachable`; 403 and 421 are `refused`; 5xx is `server_error`; any other status (a 404 for the board or the
-   * version included) or a malformed body is `incompatible`.
+   * A read: any failure to get a well-formed 2xx is `unavailable` with its reason, except a Planner `not_found` 404
+   * for an item or history read. No answer is `unreachable`; 403 and 421 are `refused`; 5xx is `server_error`; any
+   * other status (including a board/version 404 or a foreign 404 body) or a malformed body is `incompatible`.
    */
   async function read<R extends WorkRoute, T>(route: R, params: WorkParams[R], decode: (body: unknown) => T | null): Promise<T> {
     const response = await call(route, params);
     if (!response.ok) return fail(unavailable('unreachable'));
-    if (response.status === 404 && (route === 'item' || route === 'history')) return fail({ kind: 'not_found' });
+    if (response.status === 404 && (route === 'item' || route === 'history') && decodeError(response.body)?.error === 'not_found') {
+      return fail({ kind: 'not_found' });
+    }
     if (!is2xx(response.status)) return fail(unavailable(unusable(response.status) ?? 'incompatible'));
     const value = decode(response.body);
     return value === null ? fail(unavailable('incompatible')) : value;
@@ -148,6 +152,13 @@ export function createPlannerLive(transport: PlannerTransport): PlannerLive {
     const snapshot = await read('state', {}, decodeSnapshot);
     observe(snapshot.stateVersion, snapshot.features);
     return snapshot;
+  }
+
+  async function readItem(id: string): Promise<Item> {
+    if (!ENTITY_ID_PATTERN.test(id)) return fail({ kind: 'not_found' });
+    const item = await read('item', { id }, decodeItemBody);
+    if (item.id !== id) return fail(unavailable('incompatible'));
+    return item;
   }
 
   async function readVersion(): Promise<number> {
@@ -386,7 +397,7 @@ export function createPlannerLive(transport: PlannerTransport): PlannerLive {
     },
   };
 
-  return { port, recovery, ledger: view, health: () => probePlanner(transport) };
+  return { port, recovery, ledger: view, item: readItem, health: () => probePlanner(transport) };
 }
 
 /** The live PlannerPort alone. Prefer `createPlannerLive`, whose recovery resolves unknown writes safely. */

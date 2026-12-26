@@ -49,6 +49,11 @@ function fixture(features: readonly string[] = [FEATURE_HQ_REFERENCES]) {
     calls.push({ route, params: structuredClone(params) });
     if (route === 'export') return mainExport(params);
     const state = await planner.port.snapshot();
+    if (route === 'item' && 'id' in params) {
+      const found = state.items.find(candidate => candidate.id === params.id);
+      return found ? { ok: true, status: 200, body: { item: found }, replayed: false }
+        : { ok: true, status: 404, body: { error: 'not_found' }, replayed: false };
+    }
     if (route === 'state') return { ok: true, status: 200, body: { items: state.items, settings: state.settings, state_version: state.stateVersion,
       server_time: new Date().toISOString(), api: 2, features: [HQ_REFERENCES_FEATURE], request_retention: { max: 2000, evicted_through_version: 0 } }, replayed: false };
     if (route === 'version') return { ok: true, status: 200, body: { state_version: state.stateVersion }, replayed: false };
@@ -71,7 +76,7 @@ function fixture(features: readonly string[] = [FEATURE_HQ_REFERENCES]) {
     title: item.title, sourceRevision: String(item.revision), returnDestination: { domain: 'work', destination: `item/${item.id}` } };
   const noExecution = () => {
     expect(social.callsTo('submitRun')).toEqual([]);
-    expect(calls.filter(c => !['state', 'version', 'history', 'patch', 'export'].includes(c.route))).toEqual([]);
+    expect(calls.filter(c => !['state', 'item', 'version', 'history', 'patch', 'export'].includes(c.route))).toEqual([]);
   };
   return { services, social, planner, item, envelope, calls, saved, exported, noExecution, providers: createReferenceProviders(createServiceDomains(() => services).referenceReads), setSaved: (value: boolean) => { saveResult = value; } };
 }
@@ -150,6 +155,7 @@ it('registered providers read fresh source revisions, preserve source bytes and 
   expect(JSON.stringify((await f.planner.port.snapshot()).items)).toBe(before);
   await f.planner.port.patch(f.item.id, f.item.revision, { title: 'Changed source card' }, 'fixture-change-001');
   expect(await work.resolve(f.envelope)).toMatchObject({ status: 'changed', latestRevision: String(f.item.revision + 1) });
+  expect(f.calls.map(call => call.route)).toEqual(['item', 'state', 'item']);
   const found = await social.find('Autumn', { projectId, limit: 30 }); expect(found).toHaveLength(1);
   expect(await social.resolve(found[0]!)).toMatchObject({ status: 'available' });
   const design = f.providers.find(p => p.domain === 'design')!;

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Skeleton, StateView, StatusIndicator } from '@hq/ui';
-import type { PlannerPort, PlannerRecovery } from '../../../../modules/work/core';
+import { PlannerPortError, registerWorkDurability, type PlannerPort, type PlannerRecovery } from '../../../../modules/work/core';
 import { PortFailure, type SocialWorkspacePort } from '../../../../modules/social/core';
 import type { ModulePort } from '@hq/contracts';
 import type { HqServices, ServiceConfigStatus, ServiceDomain, SocialServiceTransport, WorkServiceTransport } from '@hq/contracts/services';
@@ -9,9 +9,8 @@ import { WorkModule, setWorkSessionPort, examplePlanner, type WorkModuleProps } 
 import { useKnownWeekStart } from '../../../../modules/work/nav/session';
 import { SocialDomain, createExampleWorkspace, type SocialDomainProps } from '../../../../modules/social/nav';
 import { createLiveSocialPort } from '../../../../modules/social/live';
-import { registerWorkDurability } from '../../../../modules/work/core';
 import { WORKSPACE_SCOPE } from '../references';
-import { bridgeTransport, createPlannerLive, isWorkLocalBridge, workLocalPersistence } from '../../../../modules/work/live';
+import { bridgeTransport, createPlannerLive, isWorkLocalBridge, workLocalPersistence, type PlannerLive } from '../../../../modules/work/live';
 import { CHECKING, LEVEL_TONE, serviceStatus, UNAVAILABLE, type SourceStatus } from './data-source-status';
 import { describe, observeSocial, observeWork, useObservedStatus, useStatusNow } from './observed-status';
 import { useOptionalDataSources } from '../settings/DataSources';
@@ -139,15 +138,17 @@ export function createServiceDomains(getServices: () => Services | undefined, ex
     const choice = await readService(services, 'work');
     const { selection } = choice;
     let port: PlannerPort | null = null;
+    let item: PlannerLive['item'] | undefined;
     let recovery: PlannerRecovery | null = null;
     if (selection === 'live') {
       const work = observeWork(workAt(services!.work, choice.binding));
       const planner = createPlannerLive(bridgeTransport(work));
       workExport = createWorkExportClient(work);
       port = planner.port;
+      item = planner.item;
       recovery = planner.recovery;
     } else if (selection === 'example') port = examples?.planner?.() ?? examplePlanner();
-    return { choice, port, recovery, workLocal: services?.workLocal };
+    return { choice, port, item, recovery, workLocal: services?.workLocal };
   }
   const getWork = () => workChoice ??= chooseWork();
   async function mountWork() {
@@ -171,7 +172,15 @@ export function createServiceDomains(getServices: () => Services | undefined, ex
     } satisfies Pick<SocialWorkspacePort, 'snapshot' | 'run'>,
     work: {
       async snapshot() { const { port } = await getWork(); if (!port) throw Error('Work unavailable'); return port.snapshot(); },
-    } satisfies Pick<PlannerPort, 'snapshot'>,
+      async item(id: string) {
+        const { port, item } = await getWork();
+        if (!port) throw new PlannerPortError({ kind: 'unavailable' });
+        if (item) return item(id);
+        const found = (await port.snapshot()).items.find(candidate => candidate.id === id);
+        if (!found) throw new PlannerPortError({ kind: 'not_found' });
+        return found;
+      },
+    } satisfies Pick<PlannerPort, 'snapshot'> & Pick<PlannerLive, 'item'>,
   };
   return { Social, Work, referenceReads };
 }
