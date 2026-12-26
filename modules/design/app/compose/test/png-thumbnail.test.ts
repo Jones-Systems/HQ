@@ -158,6 +158,30 @@ describe('pngThumbnail: scanline filters', () => {
   }
 });
 
+describe('pngThumbnail: 16-bit greyscale', () => {
+  const grey = { width: 2, height: 2, colorType: 0, depth: 16, samples: hex('0080 0081 8080 ffff') } as const;
+
+  it('reconstructs two-byte samples across filters and IDAT boundaries before scaling', async () => {
+    for (const filter of [0, 1, 2, 3, 4] as const) {
+      const result = expectThumbnail(await pngThumbnail(buildPng({ ...grey, filter, idatChunks: 3 })));
+      assert.deepEqual([...decodeThumbnail(result.bytes).rgba], [
+        0, 0, 0, 255, 1, 1, 1, 255, 128, 128, 128, 255, 255, 255, 255, 255,
+      ], `filter ${filter}`);
+    }
+    // Each pair straddles the 8-bit rounding boundary. The 16-bit mean is below it.
+    const averaged = expectThumbnail(await pngThumbnail(buildPng({ ...grey, samples: hex('0000 0081 0000 0081') }), { maxSide: 1 }));
+    assert.deepEqual([...decodeThumbnail(averaged.bytes).rgba], [0, 0, 0, 255]);
+  });
+
+  it('rejects invalid grey palettes, unsupported transparency and interlacing, and inconsistent row lengths', async () => {
+    assert.equal(await pngThumbnail(buildPng({ ...grey, palette: hex('ffffff') })), null);
+    assert.equal(await pngThumbnail(buildPng({ ...grey, trns: hex('0080') })), null);
+    assert.equal(await pngThumbnail(buildPng({ ...grey, interlace: 1 })), null);
+    assert.equal(await pngThumbnail(buildPng({ ...grey, rawTransform: (raw) => raw.subarray(0, -1) })), null);
+    assert.equal(await pngThumbnail(buildPng({ ...grey, rawTransform: (raw) => Buffer.concat([raw, Uint8Array.of(0)]) })), null);
+  });
+});
+
 describe('pngThumbnail: 16-bit RGB', () => {
   const rgb16 = {
     width: 2, height: 2, colorType: 2, depth: 16,
@@ -292,7 +316,7 @@ describe('pngThumbnail: ceilings and refusals all return null, never throw', () 
   it('unsupported variants', async () => {
     await isNull('interlaced', buildPng({ width: 20, height: 20, colorType: 2, interlace: 1 }));
     await isNull('interlaced 16-bit RGB', buildPng({ width: 20, height: 20, colorType: 2, depth: 16, interlace: 1 }));
-    for (const colorType of [0, 3, 4, 6] as const) {
+    for (const colorType of [3, 4, 6] as const) {
       await isNull(`16-bit colour type ${colorType}`, buildPng({ width: 20, height: 20, colorType, depth: 16 }));
     }
     await isNull('4-bit', buildPng({ width: 20, height: 20, colorType: 0, depth: 4 }));
