@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { it } from 'node:test';
 import { createDesignExport } from '../design-export.ts';
@@ -15,6 +15,45 @@ import { newT6Context, t6ReadyDraft, t6Store, imageBytes } from './t6-env.ts';
 proveCleanup();
 const unwrap = <T>(result: EngineResult<T>): T => { assert.ok(result.ok); return result.value; };
 const AT = '2026-01-01T00:00:00.000Z';
+it('preview matches build without fetching request attachments or referenced blob bytes', async t => {
+  const dir = makeDir();
+  try {
+    const root = join(dir, 'store');
+    const e = await engineAt(root);
+    const attachment = await e.transactions.workspace.putBlob(imageBytes(1));
+    const asset = await e.transactions.workspace.putBlob(imageBytes(2));
+    await e.runtime.raw.putDocument('design/requests/r/packets/000001', {
+      schema: 'hq.design.request-freeze/v1', consumed: { draftId: 'draft', revision: 1 },
+      packet: { schema: 'hq.design.decision-packet/v1', lineage: { sequence: 1 },
+        attachments: [{ blobDigest: attachment.digest, mediaType: 'image/png' }] },
+    });
+    await e.runtime.raw.putDocument('design/references/library', {
+      schema: 'hq.design.references/v1', references: { r: { asset: { ...asset, mediaType: 'image/png' } } },
+    });
+    const getBlob = t.mock.fn(e.runtime.raw.getBlob);
+    const hasBlob = t.mock.fn(e.runtime.raw.hasBlob);
+    const preview = createDesignExport({ ...e.runtime, raw: { ...e.runtime.raw, getBlob, hasBlob } }, true);
+    const report = unwrap(await preview.preview(AT));
+    assert.deepEqual(report, unwrap(await e.exportBundle.build(AT)).report);
+    assert.equal(report.blobs, 2);
+    assert.equal(getBlob.mock.callCount(), 0);
+    assert.equal(hasBlob.mock.callCount(), 2);
+
+    const file = (digest: string) => join(root, 'generations/g000001/ns/workspace/blobs', digest.slice(7, 9), digest.slice(7));
+    unlinkSync(file(attachment.digest));
+    const missing = unwrap(await preview.preview(AT));
+    assert.deepEqual(missing, unwrap(await e.exportBundle.build(AT)).report);
+    assert.equal(missing.blobs, 1);
+    assert.deepEqual(missing.omitted.find(o => o.category === 'missing-blobs'), {
+      category: 'missing-blobs', count: 1, unit: 'blobs', reason: 'Selected images whose bytes are not stored locally.',
+    });
+    appendFileSync(file(asset.digest), 'corruption');
+    await assert.rejects(preview.preview(AT), { code: 'integrity' });
+    await assert.rejects(e.exportBundle.build(AT), { code: 'integrity' });
+    assert.equal(getBlob.mock.callCount(), 0);
+    await e.close();
+  } finally { removeDir(dir); }
+});
 it('bundle uses field projections, exact omissions and deterministic bytes; restores projected state', async () => {
   const dir = makeDir();
   try {
@@ -77,6 +116,7 @@ it('pending keys, torn/corrupt streams and missing blobs are counted without exp
     ]));
     await e.close(); e = await engineAt(root);
     const result = unwrap(await e.exportBundle.build(AT));
+    assert.deepEqual(unwrap(await e.exportBundle.preview(AT)), result.report);
     const counts = Object.fromEntries(result.report.omitted.map(o => [o.category, o.count]));
     assert.equal(counts['pending-import-keys'], 1); assert.equal(counts['pending-import-streams'], 1);
     assert.equal(counts['torn-streams'], 1); assert.equal(counts['corrupt-streams'], 1); assert.equal(counts['missing-blobs'], 1);

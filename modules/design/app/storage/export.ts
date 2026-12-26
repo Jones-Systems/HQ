@@ -246,6 +246,97 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+export async function collectRequests(
+  reader: Pick<WorkspaceReader, 'kind' | 'getDocument' | 'listDocuments' | 'readEvents'>,
+  includeAttachment: (digest: string, mediaType: string) => Promise<boolean>,
+) {
+  if (reader.kind !== 'workspace') throw new NamespaceClassError('Export reads only a workspace view');
+  const grouped = new Map<string, { packets: { sequence: number; key: string }[]; candidates: string[]; drafts: number }>();
+  let sends = 0;
+  let handoffs = 0;
+  let unclassified = 0;
+  const slot = (id: string) => {
+    let found = grouped.get(id);
+    if (!found) grouped.set(id, (found = { packets: [], candidates: [], drafts: 0 }));
+    return found;
+  };
+  for (const key of await reader.listDocuments(REQUESTS_PACKET_PIN.keyRoot)) {
+    const kind = classifyRequestsKey(key);
+    if (kind.kind === 'draft') slot(kind.requestId).drafts += 1; // counted from the key; the document is never read
+    else if (kind.kind === 'packet') slot(kind.requestId).packets.push({ sequence: kind.sequence, key });
+    else if (kind.kind === 'candidate') slot(kind.requestId).candidates.push(key);
+    else if (kind.kind === 'send') sends += 1; // counted from the key; destination labels are never read
+    else if (kind.kind === 'handoff') handoffs += 1; // counted from the key; host/model are never read
+    else unclassified += 1;
+  }
+  const requests: { requestId: string; freezes: ProjectedFreezeRecord[]; candidates: unknown[]; reviews: unknown[] }[] = [];
+  const selected = new Map<string, string>();
+  const candidateAttachments = new Set<string>();
+  let drafts = 0;
+  let history = 0;
+  let nonV1 = 0;
+  let reviewsOfOmitted = 0;
+  for (const [requestId, group] of [...grouped].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    drafts += group.drafts;
+    if (group.packets.length === 0) continue;
+    const freezes: ProjectedFreezeRecord[] = [];
+    for (const { key, sequence } of group.packets.sort((a, b) => a.sequence - b.sequence)) {
+      const stored = await reader.getDocument(key);
+      if (!stored) throw new ExportProjectionError(`${key} disappeared while exporting`);
+      const projected = projectFreezeRecord(stored.value);
+      if (!isPlain(projected.record.packet.lineage) || (projected.record.packet.lineage as Plain).sequence !== sequence) {
+        throw new ExportProjectionError(`${key} does not hold packet ${sequence}`);
+      }
+      history += projected.historyDrafts;
+      for (const attachment of projected.selected) selected.set(attachment.blobDigest, attachment.mediaType);
+      if (isPlain(stored.value) && isPlain(stored.value.consumedDraft) && Array.isArray(stored.value.consumedDraft.attachments)) {
+        for (const attachment of stored.value.consumedDraft.attachments) if (isPlain(attachment) && typeof attachment.blobDigest === 'string') candidateAttachments.add(attachment.blobDigest);
+      }
+      freezes.push(projected.record);
+    }
+    const candidates: unknown[] = [];
+    const omittedCandidateIds = new Set<string>();
+    for (const key of group.candidates.sort()) {
+      const stored = await reader.getDocument(key);
+      if (!stored) continue;
+      const projected = projectCandidate(stored.value);
+      if (projected.kind === 'exported') candidates.push(projected.candidate);
+      else {
+        nonV1 += 1;
+        omittedCandidateIds.add(text((stored.value as Plain).candidateId, 'candidate.candidateId'));
+      }
+    }
+    const events = await reader.readEvents(reviewStreamOf(requestId));
+    if (events.status.state !== 'ok') throw new ExportProjectionError(`review journal of ${requestId} is ${events.status.state}`);
+    const reviews: unknown[] = [];
+    for (const event of events.events) {
+      const projected = projectReviewEvent(event.payload);
+      if (omittedCandidateIds.has(projected.candidateId as string)) reviewsOfOmitted += 1;
+      else reviews.push(projected);
+    }
+    requests.push({ requestId, freezes, candidates, reviews });
+  }
+  let missing = 0;
+  for (const [digest, mediaType] of [...selected].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (!await includeAttachment(digest, mediaType)) missing++;
+  }
+  const unselected = [...candidateAttachments].filter((digest) => !selected.has(digest)).length;
+  const omitted: OmittedStore[] = [
+    { store: 'drafts', count: drafts, reason: 'Unsent drafts are private and are never read by the export.' },
+    { store: 'draft-history', count: history, reason: 'Consumed drafts are local recovery history and are left out of every freeze record.' },
+    { store: 'continuations', count: history, reason: 'Linked continuation drafts are editable local state and are left out of every freeze record.' },
+    { store: 'unselected-attachments', count: unselected, reason: 'Only attachments selected into a frozen packet are exported.' },
+    { store: 'sends', count: sends, reason: 'Send records hold the destination label and are local handoff state.' },
+    { store: 'handoff-status', count: handoffs, reason: 'Handoff status holds the destination, pinned and actual host/model and connector detail.' },
+    { store: 'non-v1-candidates', count: nonV1, reason: 'Returns carrying producer provenance (host/model) or no comparable version are not the v1 shape and are left out whole.' },
+    { store: 'reviews-of-omitted-candidates', count: reviewsOfOmitted, reason: 'Review events that point at an omitted return are left out so no omitted return is described.' },
+    { store: 'unclassified-keys', count: unclassified, reason: 'Keys the pinned v1 projection does not know are never exported.' },
+    { store: 'cache', count: 0, reason: 'The cache namespace is never read.' },
+  ];
+  if (missing > 0) omitted.push({ store: 'missing-blobs', count: missing, reason: 'Selected images whose bytes are not stored locally.' });
+  return { requests, selected, omitted };
+}
+
 export function createRequestsExport(reader: WorkspaceReader, options: { readonly enabled?: boolean } = {}): RequestsExportPort {
   if (reader.kind !== 'workspace') throw new NamespaceClassError('Export reads only a workspace view');
   const enabled = options.enabled === true;
@@ -253,92 +344,13 @@ export function createRequestsExport(reader: WorkspaceReader, options: { readonl
     status: enabled ? ({ state: 'enabled' } as const) : EXPORT_STATUS,
     async exportRequests(exportedAt: string) {
       if (!enabled) throw new ExportDisabledError();
-      const grouped = new Map<string, { packets: { sequence: number; key: string }[]; candidates: string[]; drafts: number }>();
-      let sends = 0;
-      let handoffs = 0;
-      let unclassified = 0;
-      const slot = (id: string) => {
-        let found = grouped.get(id);
-        if (!found) grouped.set(id, (found = { packets: [], candidates: [], drafts: 0 }));
-        return found;
-      };
-      for (const key of await reader.listDocuments(REQUESTS_PACKET_PIN.keyRoot)) {
-        const kind = classifyRequestsKey(key);
-        if (kind.kind === 'draft') slot(kind.requestId).drafts += 1; // counted from the key; the document is never read
-        else if (kind.kind === 'packet') slot(kind.requestId).packets.push({ sequence: kind.sequence, key });
-        else if (kind.kind === 'candidate') slot(kind.requestId).candidates.push(key);
-        else if (kind.kind === 'send') sends += 1; // counted from the key; destination labels are never read
-        else if (kind.kind === 'handoff') handoffs += 1; // counted from the key; host/model are never read
-        else unclassified += 1;
-      }
-      const requests: { requestId: string; freezes: ProjectedFreezeRecord[]; candidates: unknown[]; reviews: unknown[] }[] = [];
-      const selected = new Map<string, string>();
-      const candidateAttachments = new Set<string>();
-      let drafts = 0;
-      let history = 0;
-      let nonV1 = 0;
-      let reviewsOfOmitted = 0;
-      for (const [requestId, group] of [...grouped].sort(([a], [b]) => (a < b ? -1 : 1))) {
-        drafts += group.drafts;
-        if (group.packets.length === 0) continue;
-        const freezes: ProjectedFreezeRecord[] = [];
-        for (const { key, sequence } of group.packets.sort((a, b) => a.sequence - b.sequence)) {
-          const stored = await reader.getDocument(key);
-          if (!stored) throw new ExportProjectionError(`${key} disappeared while exporting`);
-          const projected = projectFreezeRecord(stored.value);
-          if (!isPlain(projected.record.packet.lineage) || (projected.record.packet.lineage as Plain).sequence !== sequence) {
-            throw new ExportProjectionError(`${key} does not hold packet ${sequence}`);
-          }
-          history += projected.historyDrafts;
-          for (const attachment of projected.selected) selected.set(attachment.blobDigest, attachment.mediaType);
-          if (isPlain(stored.value) && isPlain(stored.value.consumedDraft) && Array.isArray(stored.value.consumedDraft.attachments)) {
-            for (const attachment of stored.value.consumedDraft.attachments) if (isPlain(attachment) && typeof attachment.blobDigest === 'string') candidateAttachments.add(attachment.blobDigest);
-          }
-          freezes.push(projected.record);
-        }
-        const candidates: unknown[] = [];
-        const omittedCandidateIds = new Set<string>();
-        for (const key of group.candidates.sort()) {
-          const stored = await reader.getDocument(key);
-          if (!stored) continue;
-          const projected = projectCandidate(stored.value);
-          if (projected.kind === 'exported') candidates.push(projected.candidate);
-          else {
-            nonV1 += 1;
-            omittedCandidateIds.add(text((stored.value as Plain).candidateId, 'candidate.candidateId'));
-          }
-        }
-        const events = await reader.readEvents(reviewStreamOf(requestId));
-        if (events.status.state !== 'ok') throw new ExportProjectionError(`review journal of ${requestId} is ${events.status.state}`);
-        const reviews: unknown[] = [];
-        for (const event of events.events) {
-          const projected = projectReviewEvent(event.payload);
-          if (omittedCandidateIds.has(projected.candidateId as string)) reviewsOfOmitted += 1;
-          else reviews.push(projected);
-        }
-        requests.push({ requestId, freezes, candidates, reviews });
-      }
       const blobs: ExportedBlob[] = [];
-      let missing = 0;
-      for (const [digest, mediaType] of [...selected].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      const { requests, omitted } = await collectRequests(reader, async (digest, mediaType) => {
         const bytes = await reader.getBlob(digest);
-        if (bytes) blobs.push({ digest, mediaType, base64: base64(bytes) });
-        else missing += 1;
-      }
-      const unselected = [...candidateAttachments].filter((digest) => !selected.has(digest)).length;
-      const omitted: OmittedStore[] = [
-        { store: 'drafts', count: drafts, reason: 'Unsent drafts are private and are never read by the export.' },
-        { store: 'draft-history', count: history, reason: 'Consumed drafts are local recovery history and are left out of every freeze record.' },
-        { store: 'continuations', count: history, reason: 'Linked continuation drafts are editable local state and are left out of every freeze record.' },
-        { store: 'unselected-attachments', count: unselected, reason: 'Only attachments selected into a frozen packet are exported.' },
-        { store: 'sends', count: sends, reason: 'Send records hold the destination label and are local handoff state.' },
-        { store: 'handoff-status', count: handoffs, reason: 'Handoff status holds the destination, pinned and actual host/model and connector detail.' },
-        { store: 'non-v1-candidates', count: nonV1, reason: 'Returns carrying producer provenance (host/model) or no comparable version are not the v1 shape and are left out whole.' },
-        { store: 'reviews-of-omitted-candidates', count: reviewsOfOmitted, reason: 'Review events that point at an omitted return are left out so no omitted return is described.' },
-        { store: 'unclassified-keys', count: unclassified, reason: 'Keys the pinned v1 projection does not know are never exported.' },
-        { store: 'cache', count: 0, reason: 'The cache namespace is never read.' },
-      ];
-      if (missing > 0) omitted.push({ store: 'missing-blobs', count: missing, reason: 'Selected images whose bytes are not stored locally.' });
+        if (!bytes) return false;
+        blobs.push({ digest, mediaType, base64: base64(bytes) });
+        return true;
+      });
       const projection: RequestsProjection = {
         schema: EXPORT_SCHEMA, pin: REQUESTS_PACKET_PIN.requestsHead, exportedAt, requests, blobs, omitted,
       };
