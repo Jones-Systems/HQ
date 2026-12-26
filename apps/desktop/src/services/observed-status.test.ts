@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createToastApi, createToastStore, type ToastApi } from '@hq/ui';
 import type { ServiceDomain, ServiceResponse, SocialServiceTransport, WorkServiceTransport } from '@hq/contracts/services';
-import { OBSERVATION_STALE_MS, createObservedStatusStore, describe as describeSource, describeObservation, formatClock, observeSocial, observeWork, outcomeOf } from './observed-status';
+import { OBSERVATION_STALE_MS, createObservedStatusStore, describe as describeSource, describeObservation, formatClock, observeSocial, observeWork, outcomeOf, type Observation, type SourceWording } from './observed-status';
+import { searchCoverageGaps, summarizeSources } from './attention';
 import { CHECKING, NOT_CHECKED, WIKI_NOT_CHECKED, serviceStatus } from './data-source-status';
 
 const ok: ServiceResponse = { ok: true, status: 200, body: {}, replayed: false };
@@ -139,6 +140,17 @@ describe('wording', () => {
     expect(formatClock(at(9, 7))).toBe('09:07'); expect(formatClock(at(0, 0))).toBe('00:00'); expect(formatClock(at(23, 59, 59))).toBe('23:59');
     expect(describeObservation({ state: 'reachable', at: at(14, 2) })).toEqual({ tone: 'success', label: 'Reachable', detail: 'observed 14:02' });
     expect(describeObservation({ state: 'unreachable', at: at(9, 40) })).toEqual({ tone: 'warning', label: 'Unreachable', detail: 'last tried 09:40' });
+  });
+  it('says which day an answer from an earlier day is from, on every surface', () => {
+    const seen = new Date(2026, 9, 20, 15, 4).getTime(), next = new Date(2026, 9, 21, 9, 0).getTime();
+    const work = (observed: Observation, now: number) => describeSource('work', { config: NOT_CHECKED, observed, now });
+    expect(work({ state: 'unreachable', at: seen }, seen).text).toBe('Unreachable · last tried 15:04');
+    expect(work({ state: 'unreachable', at: seen }, next).text).toBe('Unreachable · last tried Oct 20, 15:04');
+    const stale = work({ state: 'reachable', at: seen }, next);
+    expect(stale.text).toBe('Last reachable · Oct 20, 15:04 · not rechecked since');
+    const ready = { level: 'ready', label: 'Ready' } as SourceWording;
+    expect(summarizeSources({ work: stale, social: ready, wiki: ready }).sentence).toBe('Work last reachable Oct 20, 15:04');
+    expect(searchCoverageGaps({ work: stale, social: ready, wiki: ready })).toEqual(['Work was last reachable Oct 20, 15:04, so some cards may be missing.']);
   });
 });
 

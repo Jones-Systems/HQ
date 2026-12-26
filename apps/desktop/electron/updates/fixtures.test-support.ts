@@ -43,7 +43,7 @@ export function publication(value = manifest(), archive = Buffer.from('zip'), pr
   const get: Transport = async url => {
     const bytes = url.href === API_ROOT ? Buffer.from(JSON.stringify(repository))
       : url.href === `${API_ROOT}/git/ref/tags/${value.releaseTag}` ? Buffer.from(JSON.stringify(tag))
-      : url.href === `${API_ROOT}/releases?per_page=20` ? Buffer.from(JSON.stringify(releases))
+      : url.href.startsWith(`${API_ROOT}/releases?per_page=20&page=`) ? Buffer.from(JSON.stringify(releases.slice(20 * (Number(url.searchParams.get('page')) - 1), 20 * Number(url.searchParams.get('page')))))
         : url.href === `${API_ROOT}/actions/runs/${value.runId}/attempts/${value.runAttempt}` ? Buffer.from(JSON.stringify(run))
           : url.href === `${base}hq-darwin-${value.architecture}.json` ? manifestBytes
             : url.href === `${base}${value.attestation}` ? bundle

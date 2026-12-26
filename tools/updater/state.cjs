@@ -156,50 +156,46 @@ function createState({ fs: io = fs, native, checkpoint = async () => {}, sleep =
     validateProcess(value.process);
     return value;
   }
+  /** Moves a folder to a name that is free. A folder with anything in it is never replaced, so only one of several wins. */
+  async function moveTo(from, to) {
+    try { await io.rename(from, to); return true; } catch (error) {
+      if (['ENOTEMPTY', 'EEXIST', 'ENOTDIR', 'ENOENT'].includes(error.code)) return false;
+      throw error;
+    }
+  }
+  /**
+   * The gate is a folder with its owner's record. It gets that record under a name of its own and is then moved into
+   * place, so a process that stops on the way never leaves a gate without an owner, and an empty one is free to take. A
+   * dead owner's gate is moved to the one name made from its nonce, which stays, so it has one successor.
+   */
   async function acquireGate(record, identity) {
     validateProcess(identity);
     const directory = path.join(record.stateRoot, 'gate');
-    const reaper = path.join(record.stateRoot, 'gate-reconciliation');
     const ownerFile = path.join(directory, 'owner.json');
     const lease = { schemaVersion: 1, installationId: record.installationId, nonce: crypto.randomBytes(16).toString('hex'), process: identity };
-    let reaping = false;
+    const ready = path.join(record.stateRoot, `gate-${lease.nonce}`);
     try {
-      try { await io.lstat(reaper); throw annotateRefusal(new UpdateError('recovery-required', 'Gate reconciliation requires inspection.'), () => ({ guard: 'gate-reconciliation-present' })); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-      try { await io.mkdir(directory, { mode: 0o700 }); } catch (error) {
-        if (error.code !== 'EEXIST') throw error;
-        let previous;
-        try {
-          await assertNoSymlink(directory, { fs: io });
-          previous = validateLease(await json(ownerFile), record);
-        } catch (cause) {
-          if (cause.code === 'ENOENT') {
-            const missing = new UpdateError('recovery-required', 'Installation gate owner is missing; inspection is required.', { cause });
-            missing.gateOwnerMissing = true;
-            throw missing;
-          }
-          throw cause;
+      await io.mkdir(ready, { mode: 0o700 });
+      await write(path.join(ready, 'owner.json'), lease);
+      if (!await moveTo(ready, directory)) {
+        await assertNoSymlink(directory, { fs: io, missingLeaf: true });
+        const previous = await optional(ownerFile);
+        if (previous === null) {
+          // It is being released, or an earlier HQ stopped before it had written its record.
+          for (const name of await io.readdir(directory).catch(() => [])) if (/^owner\.json\.[a-f0-9]{32}\.tmp$/.test(name)) await io.unlink(path.join(directory, name));
+          throw Object.assign(new UpdateError('recovery-required', 'Installation gate owner is missing; inspection is required.'), { gateOwnerMissing: true });
         }
+        validateLease(previous, record);
         const evidence = await native.observe(previous.process);
         ensureRefusal(evidence === 'dead' || evidence === 'stale', 'Another process owns the installation gate.', evidence === 'live' ? 'busy' : 'recovery-required', () => ({ guard: 'installation-gate-owner', ownerRelation: relation(previous.process, identity), helperRelation: 'unknown', liveness: observed(evidence) }));
-        try { await io.mkdir(reaper, { mode: 0o700 }); } catch (failure) { if (failure.code === 'EEXIST') throw annotateRefusal(new UpdateError('busy', 'Gate reconciliation is already running.'), () => ({ guard: 'gate-reconciliation-contended' })); throw failure; }
-        reaping = true;
-        await write(path.join(reaper, 'owner.json'), lease);
-        ensureRefusal(digest(await json(ownerFile)) === digest(previous), 'Gate ownership changed.', 'busy', () => ({ guard: 'gate-owner-changed' }));
-        const evidenceAgain = await native.observe(previous.process);
-        ensureRefusal(evidenceAgain === 'dead' || evidenceAgain === 'stale', 'Gate ownership cannot be proved stale.', 'recovery-required', () => ({ guard: 'gate-owner-liveness', ownerRelation: relation(previous.process, identity), helperRelation: 'unknown', liveness: observed(evidenceAgain) }));
-        const archive = path.join(record.stateRoot, `abandoned-gate-${previous.nonce}`);
-        await io.rename(directory, archive);
-        await syncDirectory(record.stateRoot, { fs: io });
-        try { await io.mkdir(directory, { mode: 0o700 }); } catch (failure) { if (failure.code === 'EEXIST') throw annotateRefusal(new UpdateError('busy', 'Another bootstrap acquired the gate.'), () => ({ guard: 'gate-acquisition-race' })); throw failure; }
+        const taken = await moveTo(directory, path.join(record.stateRoot, `abandoned-gate-${previous.nonce}`)) && await moveTo(ready, directory);
+        ensureRefusal(taken, 'Another process acquired the gate.', 'busy', () => ({ guard: 'gate-acquisition-race' }));
       }
-      await write(ownerFile, lease);
       await syncDirectory(record.stateRoot, { fs: io });
-    } finally {
-      if (reaping) {
-        await io.unlink(path.join(reaper, 'owner.json'));
-        await io.rmdir(reaper);
-        await syncDirectory(record.stateRoot, { fs: io });
-      }
+    } catch (error) {
+      await io.unlink(path.join(ready, 'owner.json')).catch(() => {});
+      await io.rmdir(ready).catch(() => {});
+      throw error;
     }
     let released = false;
     return {
@@ -208,7 +204,8 @@ function createState({ fs: io = fs, native, checkpoint = async () => {}, sleep =
         if (released) return;
         ensure(digest(await json(ownerFile)) === digest(lease), 'Gate ownership changed before release.', 'recovery-required');
         await io.unlink(ownerFile);
-        await io.rmdir(directory);
+        // From here on the next one may take it.
+        await io.rmdir(directory).catch(error => { if (!['ENOTEMPTY', 'EEXIST', 'ENOENT'].includes(error.code)) throw error; });
         await syncDirectory(record.stateRoot, { fs: io });
         released = true;
       },

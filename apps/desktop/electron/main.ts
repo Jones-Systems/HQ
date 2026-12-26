@@ -3,7 +3,7 @@ import { writeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import type { BuildReceipt, InstallationRecord, PreparedCandidate, UpdateStatus } from '@hq/contracts/updates';
-import { createUpdateHost } from './updates/host.js';
+import { createUpdateHost, type UpdateHostOptions } from './updates/host.js';
 import { createShellHealthGate, registerUpdateBridge, UPDATE_STATUS } from './update-bridge.js';
 import { validateDevelopmentUrl } from './security.js';
 import { createMainWindow } from './contents-factory.js';
@@ -30,10 +30,11 @@ interface BootstrapContext {
   readonly record: InstallationRecord;
   readonly installed: BuildReceipt | null;
   readonly recovery: UpdateStatus['recovery'];
+  readonly notInstalled: UpdateHostOptions['notInstalled'];
   markMainReady(): Promise<boolean>;
   markRendererReady(): Promise<boolean>;
   schedule(candidate: PreparedCandidate): Promise<void>;
-  cancelScheduled(): Promise<void>;
+  cancelScheduled(candidateId: string): Promise<void>;
   dispose(): Promise<void>;
 }
 const bootstrap: BootstrapContext | undefined = app.isPackaged
@@ -45,8 +46,9 @@ const updateOptions = () => ({
   installed: bootstrap?.installed ?? null,
   record: bootstrap?.record ?? null,
   recovery: bootstrap?.recovery ?? null,
+  notInstalled: bootstrap?.notInstalled ?? null,
   schedule: async (candidate: PreparedCandidate) => { if (!bootstrap) throw Error('Updates unavailable'); await bootstrap.schedule(candidate); },
-  cancelScheduled: async () => { if (!bootstrap) throw Error('Updates unavailable'); await bootstrap.cancelScheduled(); },
+  cancelScheduled: async (candidateId: string) => { if (!bootstrap) throw Error('Updates unavailable'); await bootstrap.cancelScheduled(candidateId); },
 });
 let updates = createUpdateHost({ ...updateOptions(), record: null });
 let unsubscribeUpdates = updates.subscribe(status => { for (const listener of updateListeners) listener(status); });
@@ -179,8 +181,8 @@ if (ownsInstance) app.whenReady().then(async () => {
     return result.canceled ? null : result.filePaths[0] ?? null;
   }));
   handleDomain(CHANNELS.wiki, wikiIpcHandler(authorized, wiki));
-  handleDomain(CHANNELS.social, (event, route: unknown, params: unknown) => authorized(event) ? services.social(route, params) : { ok: false, kind: 'unavailable' });
-  handleDomain(CHANNELS.work, (event, route: unknown, params: unknown) => authorized(event) ? (route === 'export' ? exportWork(params) : services.work(route, params)) : { ok: false, kind: 'unavailable' });
+  handleDomain(CHANNELS.social, (event, route: unknown, params: unknown, binding: unknown) => authorized(event) ? services.social(route, params, binding) : { ok: false, kind: 'unavailable' });
+  handleDomain(CHANNELS.work, (event, route: unknown, params: unknown, binding: unknown) => authorized(event) ? (route === 'export' ? exportWork(params, binding) : services.work(route, params, binding)) : { ok: false, kind: 'unavailable' });
   handleDomain(CHANNELS.workLocal, (event, route: unknown, params: unknown) => authorized(event) ? workLocal.call(route, params) : { ok: false, kind: 'unavailable' });
   handleDomain(CHANNELS.design, async (event, route: unknown, params: unknown) => {
     if (!authorized(event) || typeof route !== 'string') return { ok: false, kind: 'unavailable' };

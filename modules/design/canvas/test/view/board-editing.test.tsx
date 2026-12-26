@@ -308,4 +308,57 @@ describe('saving through navigation', () => {
     expect(store.writes).toHaveLength(0);
     expect(store.documents.get(`workspace:${arrangementKey(CANVAS)}`)).toBe(external);
   });
+
+  /** The first write lands, then storage stops before it can answer or be read back, until `back()`. */
+  function losingFirstReply() {
+    const storage = seeded();
+    const { readDocument, writeDocument } = storage;
+    let away = false;
+    storage.readDocument = async (...args) => { if (away) throw new Error('Storage is restarting'); return readDocument(...args); };
+    storage.writeDocument = async (...args) => {
+      if (away) throw new Error('Storage is restarting');
+      await writeDocument(...args);
+      if (storage.writes.length === 1) { away = true; throw new Error('No reply'); }
+    };
+    const savedLeft = () => {
+      const saved = decodeArrangement(storage.documents.get(`workspace:${arrangementKey(CANVAS)}`)!);
+      return saved.ok ? saved.arrangement.items.find((item) => item.id === B)!.frame.x : null;
+    };
+    return { storage, back: () => { away = false; }, savedLeft };
+  }
+  const status = (kind: string) => waitFor(() => expect(document.querySelector(`[data-status="${kind}"]`)).not.toBeNull());
+
+  it('keeps saving changes after a save that landed without a reply', async () => {
+    const { storage, back, savedLeft } = losingFirstReply();
+    mount(storage);
+    await screen.findByRole('button', { name: 'Home v1' });
+    clickFrame(B);
+    press('ArrowRight');
+    await status('error');
+    expect(savedLeft()).toBe(1201);
+    back();
+    press('ArrowRight');
+    await status('saved');
+    expect(savedLeft()).toBe(1202);
+  });
+
+  it('saves a change made while storage was away after the board is left and opened again', async () => {
+    const { storage, back, savedLeft } = losingFirstReply();
+    const first = mount(storage);
+    await screen.findByRole('button', { name: 'Home v1' });
+    clickFrame(B);
+    press('ArrowRight');
+    await status('error');
+    press('ArrowRight');
+    first.unmount();
+    await act(async () => {});
+    back();
+    mount(storage);
+    await waitFor(() => expect(card(B).style.left).toBe('1202px'));
+    await status('error');
+    clickFrame(B);
+    press('ArrowRight');
+    await status('saved');
+    expect(savedLeft()).toBe(1203);
+  });
 });

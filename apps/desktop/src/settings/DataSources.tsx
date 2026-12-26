@@ -35,11 +35,14 @@ async function readWikiStates(recheck = false): Promise<{
   } catch { return undefined; }
 }
 /** `statuses` are already described: configuration here, observations from the shared observed-status store. */
-type Sources = { statuses: Record<DataSource, SourceWording>; busy: boolean; check: (source: DataSource) => Promise<SourceWording | undefined>; reload: (changed?: ServiceDomain) => void };
+type Sources = { statuses: Record<DataSource, SourceWording>;
+  /** A different address is saved and waits for the next start; everything else here is about the address in use. */
+  restart: Readonly<Partial<Record<ServiceDomain, boolean>>>; busy: boolean; check: (source: DataSource) => Promise<SourceWording | undefined>; reload: (changed?: ServiceDomain) => void };
 const Context = createContext<Sources | null>(null);
 export function DataSourcesProvider({ children, config = window.hqServices?.config, store = observedStatus }: { children: ReactNode; config?: ServiceConfigTransport; store?: ObservedStatusStore }) {
   // Configuration (or a check in progress) per source. What traffic and checks observed lives in `store`.
   const [configured, setConfigured] = useState(initial);
+  const [restart, setRestart] = useState<Sources['restart']>({});
   const [busy, setBusy] = useState(false);
   const activeCheck = useRef<DataSource | null>(null);
   const generation = useRef({ social: 0, work: 0, wiki: 0 });
@@ -76,6 +79,7 @@ export function DataSourcesProvider({ children, config = window.hqServices?.conf
       const saved = await readStatus(async () => config?.status(source));
       if (alive.current && current === generation.current[source]) {
         setConfigured(previous => ({ ...previous, [source]: serviceStatus(saved) }));
+        setRestart(previous => ({ ...previous, [source]: saved?.restart === true }));
       }
     };
     const load = (event?: Event) => {
@@ -156,7 +160,7 @@ export function DataSourcesProvider({ children, config = window.hqServices?.conf
       if (alive.current) setBusy(false);
     }
   };
-  return <Context.Provider value={{ statuses, busy, check, reload }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ statuses, restart, busy, check, reload }}>{children}</Context.Provider>;
 }
 /** The workspace's data sources, or `null` when none is mounted (a domain shown on its own). */
 export function useOptionalDataSources(): Sources | null { return useContext(Context); }

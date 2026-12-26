@@ -61,14 +61,14 @@ export function boardItems(): Item[] {
   ];
 }
 
-export async function setup(options: { items?: Item[]; features?: string[]; load?: boolean } = {}) {
+export async function setup(options: { items?: Item[]; features?: string[]; load?: boolean; offlineQueue?: boolean } = {}) {
   const now = clock();
   const fixture = createFixturePlanner({ items: options.items ?? boardItems(), now, newId: counter('item-'), features: options.features });
   const device = fixture.port; // another device writing to the same Planner
   const otherRid = counter('other-');
   const faulty = withFaults(fixture.port);
   const rec = recording(faulty.port);
-  const store = createWorkStore(rec.port, { now, newRequestId: counter('req-') });
+  const store = createWorkStore(rec.port, { now, newRequestId: counter('req-'), offlineQueue: options.offlineQueue });
   const feedback = createFeedback();
   const drafts = createDraftStore({ now });
   const detail = createDetailState();

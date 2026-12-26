@@ -402,7 +402,7 @@ class Routes(Endpoint):
         self.assertEqual(list(data), ['brands', 'content', 'runs', 'tools', 'features', 'csrf', 'sources'])
         self.assertEqual(data['brands'], [{'id': 'default', 'name': 'My workspace', 'project_id': None}])
         self.assertEqual((data['content'], data['runs']), ([], []))
-        self.assertEqual(data['features'], ['hq-editorial-timebox-v1', 'hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1'])
+        self.assertEqual(data['features'], ['hq-editorial-timebox-v1', 'hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1', 'hq-request-id-v1'])
 
     def test_tools_are_the_eight_in_hq_order(self):
         data = self.get('/api/workspace').json
@@ -414,17 +414,17 @@ class Routes(Endpoint):
 
     def test_features_without_zone_data_do_not_advertise_timeboxes(self):
         self.restart(timezones=False)
-        self.assertEqual(self.get('/api/workspace').json['features'], ['hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1'])
+        self.assertEqual(self.get('/api/workspace').json['features'], ['hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1', 'hq-request-id-v1'])
 
     def test_the_service_detects_missing_zone_data_for_itself(self):
         with mock.patch.object(timebox, '_zone_names', return_value=frozenset()):
             self.restart(timezones=None)
-            self.assertEqual(self.get('/api/workspace').json['features'], ['hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1'])
+            self.assertEqual(self.get('/api/workspace').json['features'], ['hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1', 'hq-request-id-v1'])
             reply = self.post('/api/content', {'title': 'x', 'planned_date': '2026-10-22',
                                                'planning_slot': {'start': '09:00', 'duration_minutes': 30, 'timezone': 'UTC'}})
             self.assertRefused(reply, 400, 'Unknown time zone')
         self.restart(timezones=None)
-        self.assertEqual(self.get('/api/workspace').json['features'], ['hq-editorial-timebox-v1', 'hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1'])
+        self.assertEqual(self.get('/api/workspace').json['features'], ['hq-editorial-timebox-v1', 'hq-references-v1', 'hq-brand-project-v1', 'hq-sources-v1', 'hq-request-id-v1'])
 
     def test_persisted_extensions_are_advertised_but_publishing_stays_off(self):
         features = self.get('/api/workspace').json['features']

@@ -26,6 +26,8 @@ These journeys are **unverified**. Use an isolated fixture.
 Open [Search HQ and commands](surfaces-shell.md#command-palette) with Ctrl/⌘K.
 After two characters, [search](../../apps/desktop/src/design-search.ts) can
 show saved projects and exact versions before slower providers answer.
+Social, Work and Wiki are read separately, so a slow one never holds back the
+others.
 A version matches its title, project name or ordinal. Requests and references
 use the scoped Design link search. Commands remain available when a provider
 fails. Check for coverage messages even with results, especially in sample

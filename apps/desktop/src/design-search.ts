@@ -60,7 +60,10 @@ export function searchWithDesign(source: DesignQuickOpen, port: Pick<ReferencePo
       'Some Design requests or references could not be searched.');
   }
   // The general Design provider also walks project content. The palette already owns that read.
-  if (port) collect(port.find(query, { projectId, limit, domains: DOMAIN_IDS.filter(id => id !== 'design') }),
-    value => { other = value; }, 'Other HQ records could not be searched.');
+  // One read per domain: a single call asks them in turn, so one slow service would hold back the others past the deadline.
+  if (port) for (const domain of DOMAIN_IDS) if (domain !== 'design') {
+    collect(port.find(query, { projectId, limit, domains: [domain] }),
+      value => { other = [...other, ...value]; }, 'Other HQ records could not be searched.');
+  }
   if (!pending) update();
 }

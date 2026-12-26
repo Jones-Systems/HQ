@@ -168,7 +168,7 @@ interface QueuedWrite {
   write: WriteOp;             // patch | move | setArchived | markReviewed | updateSettings; never create
   base: Item | Settings;      // what the user saw when making the edit: the compare-and-swap base
   queuedAt: string;
-  state: 'queued' | 'sending' | 'conflict' | 'rejected';
+  state: 'queued' | 'sending' | 'conflict' | 'rejected' | 'kept';   // 'kept': found on this device at the start
   conflict?: { fields: string[]; current: Item | null; settings?: Settings };   // state 'conflict'
   error?: PlannerError;                                                           // state 'rejected'
 }
@@ -186,6 +186,7 @@ type WriteOutcome = … | { status: 'failed'; error: PlannerError; queued?: { qu
 store.flushQueued(): Promise<void>;                                   // "Send now"; also runs on reconnect
 store.resolveQueued(queueId, 'keep_mine' | 'discard'): Promise<WriteOutcome | null>;
 store.discardQueued(queueId): void;
+store.sendKept(): Promise<void>;                                      // "Send all" for what was found at the start
 QUEUE_LIMIT = 200; DURABLE_SCOPE_NOTE   // shown instead of UNCONFIRMED_SCOPE_NOTE when durable !== 'off'
 ```
 
@@ -213,15 +214,14 @@ the snapshot's features), and `offline` after a failed read, or a write or Check
   queued entries. Past `QUEUE_LIMIT` a write fails as before, with a notice that it was not kept.
 - **Creates are not queued.** An offline capture stays an explicit HQ draft (P-5); the durable drafts slot below
   lets the capture lane keep drafts across restarts.
-- **Flushing.** On the first successful read after being offline, after a restore once the Planner answers, and on
-  `flushQueued()`, the store refreshes and then sends queued writes one at a time in order, each through the ordinary
+- **Flushing.** On the first successful read after being offline, and on `flushQueued()`, the store refreshes and then sends queued writes one at a time in order, each through the ordinary
   first-send path with a fresh request ID. A target whose first entry is `conflict` or `rejected` waits until the
   user resolves it. Before each send the store compares base, mine and the Planner's current version, field by field
   (compare and swap):
   - a patch conflicts only on a field the Planner changed from the base to a value other than mine; if every patched
     field already has my value it is dropped as done;
-  - a move conflicts when the Planner changed the status to one other than my target, or archived or restored the
-    item; an archive or restore already in the wanted state is dropped; a review mark is always sent;
+  - a move conflicts when someone else moved the item (its status differs from the base, or its position and its
+    revision do) or archived or restored it; an archive or restore already in the wanted state is dropped; a review mark is always sent;
   - a settings write conflicts on keys both sides changed differently; otherwise the Planner's current settings are
     sent with my changed keys applied.
   A conflict sends nothing: the entry becomes `conflict` with the field names and the Planner's current item or
@@ -231,7 +231,10 @@ the snapshot's features), and `offline` after a failed read, or a write or Check
 - **Durability.** Queued writes and unconfirmed writes, each unconfirmed one with the adapter's exported
   `RecoveryIntent`, are saved through `registerWorkDurability(port, persistence)` after every change, and an entry is
   marked `sending` and saved before it is sent. On the next start the first Work session for that Planner restores
-  them: queued writes flush when the Planner answers; a write that was `sending` becomes unconfirmed (never re-sent);
+  them. HQ sends a change by itself only in the session it was made in: a restored queued write becomes `kept`, and it
+  and restored typed text wait for the user's Send or Discard, because the document may hold an earlier version, one
+  that was already sent, or one another window still has. What the Planner turns out to hold already is let go. A
+  `kept` write is not projected and blocks nothing. A write that was `sending` becomes unconfirmed (never re-sent);
   and unconfirmed writes are re-adopted into the adapter so Check and Apply work again. An intent that cannot be
   adopted is shown as `no_intent`. A replay baseline newer than the store is `store_changed`. A document that cannot
   be read is never overwritten in that session (`durable: 'failed'`).

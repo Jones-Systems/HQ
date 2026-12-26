@@ -41,6 +41,28 @@ it('ignores installed or older releases and requires the explicit trusted fresh-
   expect(await discover({ ...f.input, installed: null, record: null, fresh: true, channel: 'preview' })).not.toBeNull();
 });
 
+it('finds an update however many releases of the other channel are newer', async () => {
+  const f = options(), { candidateId } = (await discover(f.input))!;
+  for (const newer of [19, 20, 50]) {
+    f.release.releases.splice(0, f.release.releases.length - 1, ...Array.from({ length: newer }, (_, i) => ({ ...f.release.releases.at(-1)!, prerelease: false, tag_name: `hq-desktop-stable-${i}` })));
+    expect(await discover(f.input)).toMatchObject({ candidateId });
+  }
+});
+it('keeps an update found earlier when every release that a check reads belongs to the other channel, and drops it once it is known to be gone', async () => {
+  const f = options(), known = (await discover(f.input))!;
+  const stable = Array.from({ length: 200 }, (_, i) => ({ ...f.release.releases[0]!, prerelease: false, tag_name: `hq-desktop-stable-${i}` }));
+  const older = { ...f.release.releases[0]! };
+  f.release.releases.splice(0, 1, ...stable);
+  expect(await discover({ ...f.input, known })).toBe(known);
+  expect(await discover(f.input)).toBeNull();
+  // The whole list was read, and it is not there.
+  f.release.releases.pop();
+  expect(await discover({ ...f.input, known })).toBeNull();
+  // The list goes back to an older release of this channel, so the known one is gone.
+  f.release.releases.push(older);
+  expect(await discover({ ...f.input, installed: { ...installed(), buildSequence: 2 }, known })).toBeNull();
+});
+
 it('admits the production signature contract and rejects an ad-hoc downgrade from production', () => {
   const signingPolicy = { schemaVersion: 1, mode: 'developer-id', teamId: '2CUPSQS986', identifier: 'org.jones-systems.hq.local', hardenedRuntime: true, secureTimestamp: true, notarized: true, stapled: true } as const;
   const production = { ...manifest(), signing: 'developer-id' as const, sourceRef: 'refs/heads/main' as const, releaseTag: 'hq-desktop-signed-2', signingPolicy };

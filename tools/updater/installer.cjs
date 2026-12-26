@@ -43,7 +43,7 @@ async function prepareInstallation({ record, candidate, mode, expectedLegacy }, 
   const self = await native.identity();
   return state.withGate(record, self, async () => {
     await state.excludeWriters(record, null, [self]);
-    await native.checkTarget(record, candidate.manifest.archive.expandedSize * 2 + 64 * 1024 * 1024);
+    await engine.checkRoom(record, candidate);
     if (mode === 'adopt') await native.verifyLegacy(record.targetPath, expectedLegacy, record);
     else {
       try { await state.fs.lstat(record.targetPath); throw new UpdateError('recovery-required', 'Fresh target already exists.'); } catch (error) { if (error.code !== 'ENOENT') throw error; }

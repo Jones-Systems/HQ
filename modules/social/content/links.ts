@@ -4,7 +4,7 @@ import { FEATURE_HQ_REFERENCES, MAX_DRAFT_LINKS, MESSAGES, PortFailure, type Soc
 
 export const UNSAVED_LINKS = 'Links are not saved: the Social service needs an update before it can store them. They stay in this draft.';
 
-/** A claimed successful save must echo the links; otherwise keep the existing unknown-save path. */
+/** Links are sent only to a service that can store them. */
 export function referenceSavePort(port: SocialWorkspacePort, features: readonly string[]): SocialWorkspacePort {
   return {
     ...port,
@@ -13,12 +13,7 @@ export function referenceSavePort(port: SocialWorkspacePort, features: readonly 
         throw new PortFailure({ kind: 'invalid', message: MESSAGES.linksUnsupported });
       }
       const { links: _links, ...withoutLinks } = request;
-      const saved = await port.saveDraft(features.includes(FEATURE_HQ_REFERENCES) ? request : withoutLinks);
-      if (features.includes(FEATURE_HQ_REFERENCES) && request.links
-        && JSON.stringify(saved.links ?? []) !== JSON.stringify(request.links)) {
-        throw new PortFailure({ kind: 'unknown', attemptedAt: new Date().toISOString() });
-      }
-      return saved;
+      return port.saveDraft(features.includes(FEATURE_HQ_REFERENCES) ? request : withoutLinks);
     },
   };
 }

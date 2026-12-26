@@ -8,7 +8,6 @@ const { EventEmitter } = require('node:events');
 const { createNativeAdapter } = require('../native.cjs');
 const { fixture, identity, fakeApp, writeBundle, fastFs } = require('./fixtures.cjs');
 const { run, getContext } = require('../bootstrap.cjs');
-const { runHelper } = require('../helper.cjs');
 const { receiptOf, atomicWrite, readJson, digest } = require('../contract.cjs');
 
 const inventoryPath = path.resolve(__dirname, '../process-inventory');
@@ -66,6 +65,15 @@ test('native candidate verification binds receipt, package identity, architectur
   for (const overrides of [{ architecture: 'x86_64' }, { plist: { CFBundleIdentifier: 'another.app' } }, { failSeal: true }]) {
     const other = createNativeAdapter({ platform: 'darwin', architecture: 'arm64', execFile: commands(f.record, overrides).execFile });
     await assert.rejects(other.verifyBundle(f.candidate.bundlePath, receiptOf(f.candidate.manifest)));
+  }
+});
+
+test('package metadata that is no object is damage, not a failed check', async t => {
+  const f = await fixture(t);
+  const native = createNativeAdapter({ platform: 'darwin', execFile: commands(f.record).execFile });
+  for (const value of [null, 'hq', 1, []]) {
+    await atomicWrite(path.join(f.candidate.bundlePath, 'Contents/Resources/app/package.json'), value, { fs: fastFs });
+    await assert.rejects(native.verifyBundle(f.candidate.bundlePath, receiptOf(f.candidate.manifest)), { code: 'integrity' });
   }
 });
 
@@ -535,16 +543,22 @@ test('HQ-REV-001 existing nonce-less consent is consumed only by its exact prepa
   await assert.rejects(fs.stat(filename), { code: 'ENOENT' });
 });
 
-async function resumePartialThroughBootstrap(f, partial) {
+/** The next start: the update had its one try, so it ends, the installed app opens, and what was copied stays as it is. */
+async function startAfterPartial(f, partial) {
   await f.writeRecord();
   f.processes.clear();
   f.setSelf(identity(path.join(f.record.targetPath, 'Contents/MacOS', f.record.appName), 401));
-  const handoff = await run({ app: fakeApp(f.record.appName), bundlePath: f.record.targetPath, adapters: { ...f.adapters, argv: [], environment: {} }, importMain: async () => assert.fail('partial preparation imported main') });
-  assert.equal(handoff.state, 'handoff');
-  assert.equal(handoff.operationId, partial.operationId);
-  f.processes.clear();
-  f.setSelf(f.helperIdentity);
-  return runHelper({ record: f.record, operationId: partial.operationId, adapters: f.adapters });
+  const stage = await fs.stat(partial.stagePath, { bigint: true });
+  let imported = false;
+  assert.equal((await run({ app: fakeApp(f.record.appName), bundlePath: f.record.targetPath, adapters: { ...f.adapters, argv: [], environment: {} }, importMain: async () => { imported = true; } })).state, 'running');
+  assert.equal(imported, true);
+  assert.equal(f.calls.some(call => call[0] === 'spawnHelper'), false);
+  await getContext().dispose();
+  assert.equal((await fs.stat(partial.stagePath, { bigint: true })).ino, stage.ino);
+  await assert.rejects(fs.stat(partial.failedPath), { code: 'ENOENT' });
+  const ended = await f.engine.read(f.record);
+  assert.equal(ended.state, 'restored');
+  assert.equal(ended.operationId, partial.operationId);
 }
 
 for (const metadata of ['build-receipt.json', 'package.json']) test(`HQ-REV-004 truncated ${metadata} recovers through ordinary bootstrap`, async t => {
@@ -560,21 +574,13 @@ for (const metadata of ['build-receipt.json', 'package.json']) test(`HQ-REV-004 
   await f.prepare();
   await assert.rejects(f.activate(), /interrupted metadata copy/);
   const partial = await f.engine.read(f.record);
-  const recovered = await resumePartialThroughBootstrap(f, partial);
-  assert.equal(recovered.state, 'restored');
-  assert.equal(recovered.operationId, partial.operationId);
-  assert.equal(await fs.readFile(path.join(recovered.failedPath, 'Contents/Resources/app', metadata), 'utf8'), '{"interrupted":');
+  await startAfterPartial(f, partial);
+  assert.equal(await fs.readFile(path.join(partial.stagePath, 'Contents/Resources/app', metadata), 'utf8'), '{"interrupted":');
   assert.deepEqual(await native.verifyBundle(f.record.targetPath, f.prior), f.prior);
-  f.processes.clear();
-  f.setSelf(identity(path.join(f.record.targetPath, 'Contents/MacOS', f.record.appName), 402));
-  let imported = false;
-  assert.equal((await run({ app: fakeApp(f.record.appName), bundlePath: f.record.targetPath, adapters: { ...f.adapters, argv: [], environment: {} }, importMain: async () => { imported = true; } })).state, 'running');
-  assert.equal(imported, true);
-  await getContext().dispose();
   assert.equal(await fs.readFile(path.join(f.record.userData, 'untouched.data'), 'utf8'), 'synthetic profile bytes');
 });
 
-test('HQ-REV-004 uncertain metadata I/O remains held through ordinary bootstrap', async t => {
+test('HQ-REV-004 uncertain metadata I/O of a partial stage neither moves it nor stops ordinary bootstrap', async t => {
   const f = await fixture(t);
   let unavailable = null;
   const failure = Object.assign(new Error('metadata read unavailable'), { code: 'EIO' });
@@ -593,11 +599,7 @@ test('HQ-REV-004 uncertain metadata I/O remains held through ordinary bootstrap'
   await assert.rejects(f.activate(), /interrupted metadata copy/);
   const partial = await f.engine.read(f.record);
   unavailable = path.join(partial.stagePath, 'Contents/Resources/app/build-receipt.json');
-  const stage = await fs.stat(partial.stagePath, { bigint: true });
-  await assert.rejects(resumePartialThroughBootstrap(f, partial), error => error === failure);
-  assert.equal((await fs.stat(partial.stagePath, { bigint: true })).ino, stage.ino);
-  assert.equal((await f.engine.read(f.record)).state, 'prepared');
-  await assert.rejects(fs.stat(partial.failedPath), { code: 'ENOENT' });
+  await startAfterPartial(f, partial);
   assert.deepEqual(await native.verifyBundle(f.record.targetPath, f.prior), f.prior);
 });
 
@@ -719,8 +721,9 @@ test('HQ-REV-005 the created stage identity is rechecked immediately before inst
   const journal = await f.engine.read(f.record);
   assert.equal(journal.state, 'prior-retained');
   assert.equal(await fs.readFile(path.join(journal.stagePath, 'foreign.data'), 'utf8'), 'preserve unowned ready stage');
-  assert.deepEqual(await f.native.verifyBundle(journal.priorPath, f.prior), f.prior);
-  await assert.rejects(fs.stat(f.record.targetPath), { code: 'ENOENT' });
+  // The run that set the installed app aside puts it back, whatever it found in the new one's place.
+  assert.deepEqual(await f.native.verifyBundle(f.record.targetPath, f.prior), f.prior);
+  await assert.rejects(fs.stat(journal.priorPath), { code: 'ENOENT' });
   await assert.rejects(fs.stat(journal.failedPath), { code: 'ENOENT' });
   assert.equal(f.calls.some(call => call[0] === 'launch'), false);
 });
@@ -773,6 +776,8 @@ test('production verification rejects wrong team, wrong ID, ad-hoc fallback and 
   const details = await fs.readFile(path.join(__dirname, 'fixtures/codesign-display.txt'), 'utf8');
   const designated = await fs.readFile(path.join(__dirname, 'fixtures/codesign-designated.txt'), 'utf8');
   const interrupted = Object.assign(new Error('interrupted command'), { killed: true, signal: 'SIGTERM' });
+  // xcrun starts, then exits with 1 when the developer tools are not installed.
+  const missing = Object.assign(new Error('xcrun: error: invalid active developer path'), { code: 1, stderr: 'xcrun: error: invalid active developer path\n' });
   const verify = async (change = {}) => {
     const calls = [];
     const base = commands(record);
@@ -786,6 +791,9 @@ test('production verification rejects wrong team, wrong ID, ad-hoc fallback and 
       }
       if (file === '/usr/bin/codesign' && args.includes('-R') && change.interrupted) throw interrupted;
       if (file === '/usr/bin/codesign' && args.includes('-R') && change.requirementFailed) throw Object.assign(new Error('wrong certificate'), { code: 1 });
+      if (file === '/usr/bin/xcrun' && (change.missingTool === args[0] || change.missingTool === args[1])) throw missing;
+      if (file === '/usr/bin/lipo' && change.missingTool === 'lipo') throw missing;
+      if (file === '/usr/bin/xcrun' && args[0] === '--find') return { stdout: `/Library/Developer/CommandLineTools/usr/bin/${args[1]}\n` };
       if (file === '/usr/bin/xcrun' || file === '/usr/sbin/spctl') {
         if ((file === '/usr/bin/xcrun' && change.ticketFailed) || (file === '/usr/sbin/spctl' && change.gatekeeperFailed)) throw Object.assign(new Error('ticket rejected'), { code: 65 });
         return { stdout: 'accepted' };
@@ -820,4 +828,5 @@ test('production verification rejects wrong team, wrong ID, ad-hoc fallback and 
     { requirementFailed: true }, { ticketFailed: true }, { gatekeeperFailed: true },
   ]) await assert.rejects(verify(change), { code: 'integrity' });
   await assert.rejects(verify({ interrupted: true }), error => error === interrupted);
+  for (const missingTool of ['stapler', 'lipo']) await assert.rejects(verify({ missingTool }), { code: 'unverified' });
 });

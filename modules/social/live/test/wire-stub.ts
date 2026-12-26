@@ -46,7 +46,7 @@ export function createWireStub(options: FixtureOptions & { readonly advertise?: 
       case 'sample': return port.example(p.tool as never);
       case 'run': return port.run(p.id as string);
       case 'saveContent': return port.saveDraft(p as never);
-      case 'addBrand': return port.addBrand(p.name as string);
+      case 'addBrand': return port.addBrand(p.name as string, p.request_id as string | undefined);
       case 'submitRun': return port.submitRun(p.tool as never, p.input as Record<string, unknown>, p.is_example as boolean, p.source_ids ? { sourceIds: p.source_ids as string[] } : undefined);
       case 'setBrandProject': return port.setBrandProject(p.id as string, p.project_id as string | null);
       case 'source': return port.source(p.id as string);

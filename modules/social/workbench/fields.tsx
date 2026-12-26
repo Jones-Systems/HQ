@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Button, FieldError, IconButton } from '@hq/ui';
 import { describeOrigin, describeShape, readImportFile, type ImportFormat, type ImportedValue } from './imports';
 
@@ -134,7 +134,8 @@ interface ImportSlotProps {
   readonly format?: ImportFormat;
   /** One slot value, or several for `multiple`. */
   readonly values: readonly ImportedValue[];
-  readonly onAdd: (value: ImportedValue) => void;
+  /** Called once per pick, with every file that could be read. A single-value slot gets one. */
+  readonly onAdd: (value: ImportedValue, ...more: ImportedValue[]) => void;
   readonly onRemove: (index: number) => void;
   readonly multiple?: boolean;
   readonly error?: string | undefined;
@@ -150,6 +151,9 @@ interface ImportSlotProps {
 export function ImportSlot({ id, label, hint, format = 'json', values, onAdd, onRemove, multiple, error, facts, optional }: ImportSlotProps) {
   const [readError, setReadError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
+  // Files are read after the pick; add them to the form as it is then, not as it was at the pick.
+  const add = useRef(onAdd);
+  add.current = onAdd;
   const onFiles = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget;
     const files = [...(input.files ?? [])];
@@ -157,11 +161,14 @@ export function ImportSlot({ id, label, hint, format = 'json', values, onAdd, on
     setReading(true);
     let failed = false;
     try {
+      const read: ImportedValue[] = [];
       for (const file of files) {
         const result = await readImportFile(file, format);
-        if (result.ok) onAdd(result.imported);
+        if (result.ok) read.push(result.imported);
         else { failed = true; setReadError(result.message); }
       }
+      const [first, ...more] = read;
+      if (first) add.current(first, ...more);
     } finally {
       setReading(false);
       input.value = '';

@@ -50,10 +50,15 @@ export function formatClock(at: number): string {
   const date = new Date(at);
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
+/** `HH:MM`, with the day in front when that is not today: HQ can stay open for days, and an old time must not read as today's. */
+function formatSeen(at: number, now: number): string {
+  const day = new Date(at);
+  return day.toDateString() === new Date(now).toDateString() ? formatClock(at) : `${day.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${formatClock(at)}`;
+}
 export interface ObservedWording { readonly tone: StatusTone; readonly label: string; readonly detail: string }
 /** The wording for one service observation. `describe` is what surfaces read; this is its observed half. */
-export function describeObservation(observation: Observation): ObservedWording {
-  const time = formatClock(observation.at);
+export function describeObservation(observation: Observation, now: number = observation.at): ObservedWording {
+  const time = formatSeen(observation.at, now);
   return observation.state === 'reachable'
     ? { tone: 'success', label: 'Reachable', detail: `observed ${time}` }
     : { tone: 'warning', label: 'Unreachable', detail: `last tried ${time}` };
@@ -100,10 +105,10 @@ export function describe(source: DataSource, { config, observed, now = Date.now(
     // `doubtAt` is dropped whenever a clear answer is recorded, so its presence means a request after the last answer was unclear.
     const doubted = observed.doubtAt !== undefined;
     if (observed.state === 'reachable' && (now - observed.at >= OBSERVATION_STALE_MS || doubted)) {
-      const detail = `${formatClock(observed.at)} · ${doubted ? 'a later request got no clear answer' : 'not rechecked since'}`;
+      const detail = `${formatSeen(observed.at, now)} · ${doubted ? 'a later request got no clear answer' : 'not rechecked since'}`;
       return { text: `${LAST_REACHABLE} · ${detail}`, tone: 'neutral', indicator: 'unknown', label: LAST_REACHABLE, detail, stale: true, level: 'stale' };
     }
-    const seen = describeObservation(observed);
+    const seen = describeObservation(observed, now);
     if (observed.status) {
       const status = observed.status;
       const [label = status.text, ...details] = status.text.split(' · ');

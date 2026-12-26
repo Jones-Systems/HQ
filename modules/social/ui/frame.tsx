@@ -26,9 +26,22 @@ export function useSocialFrame(): SocialFrame | null {
   return useContext(SocialFrameContext);
 }
 
-export function shortTime(iso: string): string {
+/** A time today, or a day and time: HQ can stay open for days, and an older time must not read as today's. */
+export function shortTime(iso: string, now: Date = new Date()): string {
   const time = new Date(iso);
-  return Number.isNaN(time.getTime()) ? iso : time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (Number.isNaN(time.getTime())) return iso;
+  const clock = time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (time.toDateString() === now.toDateString()) return clock;
+  return `${time.toLocaleDateString([], { month: 'short', day: 'numeric', ...(time.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) })}, ${clock}`;
+}
+
+/** Draws the component again every minute, so what it says about today stays true past midnight. */
+export function useMinuteTick(): void {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => tick((count) => count + 1), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 }
 
 export function longTime(iso: string): string {
@@ -73,6 +86,7 @@ export function SyncPill({ onSettings }: { readonly onSettings?: () => void } = 
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  useMinuteTick();
 
   // The panel opens leftward from the pill. When the header wraps in a narrow window the pill sits at the left, so
   // shift the panel right just enough to stay inside the page area instead of being clipped by it.
@@ -149,6 +163,7 @@ export function SyncPill({ onSettings }: { readonly onSettings?: () => void } = 
  * holds through a re-check instead of flickering away while the read runs. Nothing shows before a first snapshot.
  */
 export function FrameNotice() {
+  useMinuteTick();
   const frame = useSocialFrame();
   const state = frame ? syncState(frame.load, frame.example) : null;
   const failing = state?.snapshot && (state.tone === 'offline' || state.tone === 'stale')

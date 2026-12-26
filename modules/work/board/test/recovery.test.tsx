@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import {
   createFixturePlanner, createWorkStore, DURABLE_SCOPE_NOTE, MAX_REMEMBERED_REQUESTS, REPLAY_FEATURE,
-  UNCONFIRMED_SCOPE_NOTE, type WorkPersistence,
+  resetWorkDurability, UNCONFIRMED_SCOPE_NOTE, type WorkPersistence,
 } from '../../core';
 import { memoryPersistence } from '../../core/test/queue-support';
 import { createPlannerLive } from '../../live';
@@ -124,5 +124,67 @@ describe('Check now and Apply', () => {
     await checkNow();
     expect(screen.queryByText(/re-sending the same request/u)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Re-send same request' })).toBeNull();
+  });
+});
+
+describe('changes that waited when HQ was closed', () => {
+  afterEach(() => resetWorkDurability());
+
+  /** HQ opened again after a move, a priority and a note were made while the Planner could not be reached. */
+  async function reopened() {
+    const { persistence } = memoryPersistence();
+    const before = await setupStore(persistence);
+    before.wire.next('move', 'unavailable');
+    await before.store.move('it-kite', 'next', { place: 'top' });
+    void before.store.patch('it-shed', { priority: 'low' });
+    before.store.typeText('it-lamp', 'notes', 'Needs a new bulb');
+    await before.store.settled();
+    expect(before.fixture.control.stored().find(({ id }) => id === 'it-kite')).toMatchObject({ status: 'inbox' });
+    resetWorkDurability();
+    const after = await setupStore(persistence);
+    await act(async () => { render(<Host store={after.store} feedback={createFeedback()} />); });
+    const stored = (id: string) => after.fixture.control.stored().find((item) => item.id === id)!;
+    const writes = () => after.wire.calls.filter(({ route }) => route !== 'state' && route !== 'version').map(({ route }) => route);
+    const notice = (text: RegExp) => screen.getByText(text).closest<HTMLElement>('.hq-notice')!;
+    const press = (text: RegExp, name: string) => act(async () => { fireEvent.click(within(notice(text)).getByRole('button', { name })); });
+    return { ...after, notice, press, stored, writes };
+  }
+
+  it('lists each of them, sends none, and shows the board as the Planner has it', async () => {
+    const { store, writes } = await reopened();
+    await act(async () => { await store.poll(); });
+    expect(writes()).toEqual([]);
+    expect(screen.getAllByText('Not confirmed before HQ closed')).toHaveLength(3);
+    expect(screen.getByText('3 changes not confirmed before HQ closed')).toBeTruthy();
+    expect(within(document.querySelector<HTMLElement>('[data-drop-status="inbox"]')!).getByText('Sketch a kite frame')).toBeTruthy();
+  });
+
+  it('sends the one the person sends and drops the one they discard', async () => {
+    const { press, stored, writes } = await reopened();
+    await press(/Move of “Sketch a kite frame” to Next/, 'Send');
+    await press(/Edit to “Repaint the shed”/, 'Discard');
+    await press(/Edit to “Fix the porch lamp”/, 'Send');
+    expect(writes()).toEqual(['move', 'patch']);
+    expect(stored('it-kite').status).toBe('next');
+    expect(stored('it-shed').priority).toBe('high');
+    expect(stored('it-lamp').notes).toBe('Needs a new bulb');
+    expect(screen.queryByText(/before HQ closed/)).toBeNull();
+  });
+
+  it('Send all sends every one of them once', async () => {
+    const { stored, writes } = await reopened();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send all' })); });
+    expect(writes().sort()).toEqual(['move', 'patch', 'patch']);
+    expect(stored('it-kite').status).toBe('next');
+    expect(stored('it-shed').priority).toBe('low');
+    expect(stored('it-lamp').notes).toBe('Needs a new bulb');
+    expect(screen.queryByText(/before HQ closed/)).toBeNull();
+  });
+
+  it('shows the ones of an open card on that card only', async () => {
+    const { notice } = await reopened();
+    await act(async () => { fireEvent.click(within(card('it-shed')).getByText('Repaint the shed')); });
+    expect(notice(/Edit to “Repaint the shed”/).closest('.work-detail')).toBeTruthy();
+    expect(screen.getAllByText(/Edit to “Repaint the shed”/)).toHaveLength(1);
   });
 });

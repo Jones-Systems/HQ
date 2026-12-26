@@ -46,7 +46,8 @@ export function References({ references, onSave, disabled, hideHq }: ReferencesP
   const add = async () => {
     if (!adding) return;
     const problem = await save([...inputsOf(references), { kind: adding.kind, label: adding.label.trim(), url: adding.url.trim() }]);
-    if (!problem) setAdding(null);
+    // Anything typed since stays in the form.
+    if (!problem) setAdding((current) => (current === adding ? null : current));
   };
 
   return (

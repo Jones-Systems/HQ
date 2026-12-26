@@ -1,16 +1,17 @@
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import type { ServiceResponse, SocialServiceRoute, WorkServiceRoute, WorkMutationCall } from '@hq/contracts/services';
+import type { ServiceDomain, ServiceResponse, SocialServiceRoute, WorkServiceRoute, WorkMutationCall } from '@hq/contracts/services';
 import type { ServiceConfig } from './service-config.js';
 
 export const CHANNELS = Object.freeze({ social: 'hq:svc:social', work: 'hq:svc:work', workLocal: 'hq:svc:work-local', design: 'hq:svc:design', config: 'hq:svc:config', wiki: 'hq:svc:wiki' });
-// `response` is the default response cap. `socialWorkspace` is the Social snapshot's own cap: it carries every draft body (up to 50,000 characters each).
-export const LIMITS = Object.freeze({ social: 2_000_000, work: 256 * 1024, replay: 352 * 1024, response: 2_000_000, socialWorkspace: 16 * 1024 * 1024 });
+// `response` is the default response cap. `socialWorkspace` is the Social snapshot's own cap: it carries every draft body (up to 50,000 characters each). `workState` is the Planner board's: it carries every item, archived ones too, with its notes.
+export const LIMITS = Object.freeze({ social: 2_000_000, work: 256 * 1024, replay: 352 * 1024, response: 2_000_000, socialWorkspace: 16 * 1024 * 1024, workState: 16 * 1024 * 1024 });
 const unavailable = (): ServiceResponse => ({ ok: false, kind: 'unavailable' });
 export function record(v: unknown): v is Record<string, unknown> { return v !== null && typeof v === 'object' && !Array.isArray(v) && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null); }
 export function keys(p: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): boolean { return required.every(k => Object.hasOwn(p, k)) && Object.keys(p).every(k => required.includes(k) || optional.includes(k)); }
 const id = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{6,40}$/.test(v);
 const requestId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(v);
+const socialRequestId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v);
 const integer = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 /** JSON only: no silent undefined/NaN loss, cycles, custom serialization, or prototype objects. */
 export function jsonValue(v: unknown, seen = new Set<object>()): boolean {
@@ -44,7 +45,7 @@ export function encodeWork(route: unknown, params: unknown): Encoded | null {
   if (typeof route !== 'string' || !Object.hasOwn(WORK_METHODS, route) || !record(params) || !jsonValue(params)) return null;
   const p = params;
   const method = WORK_METHODS[route as WorkServiceRoute];
-  if (route === 'state' || route === 'version') return keys(p, []) ? { method: 'GET', path: `/api/${route}`, loss: 'unavailable' } : null;
+  if (route === 'state' || route === 'version') return keys(p, []) ? { method: 'GET', path: `/api/${route}`, loss: 'unavailable', ...(route === 'state' ? { maxResponse: LIMITS.workState } : {}) } : null;
   if (route === 'item' || route === 'history') return keys(p, ['id']) && id(p.id) ? { method: 'GET', path: `/api/items/${p.id}${route === 'history' ? '/history' : ''}`, loss: 'unavailable' } : null;
   if (route === 'export') return null; // The byte-preserving export uses its own bounded reader.
   if (!requestId(p.requestId)) return null;
@@ -80,7 +81,7 @@ export function encodeWork(route: unknown, params: unknown): Encoded | null {
 }
 // Type-level check: the replay original is the same closed mutation input, never raw JSON bytes.
 export function encodeOriginal(call: WorkMutationCall): Encoded | null { return encodeWork(call.route, call.params); }
-/** The snapshot read, also used to learn or refresh the workspace token; it alone has the larger response cap. */
+/** The snapshot read, also used to learn or refresh the workspace token; it has its own larger response cap. */
 const workspaceRead = (): Encoded => ({ method: 'GET', path: SOCIAL_PATHS.workspace, loss: 'unavailable', maxResponse: LIMITS.socialWorkspace });
 export function encodeSocial(route: unknown, p: unknown): Encoded | null {
   if (typeof route !== 'string' || !Object.hasOwn(SOCIAL_PATHS, route) || !record(p) || !jsonValue(p)) return null;
@@ -89,7 +90,7 @@ export function encodeSocial(route: unknown, p: unknown): Encoded | null {
   if (route === 'workspace') return keys(p, []) ? workspaceRead() : null;
   if (route === 'run' || route === 'source') return keys(p, ['id']) && id(p.id) ? { method: 'GET', path: path + p.id, loss: 'unavailable' } : null;
   if (route === 'sample') return keys(p, ['tool']) && typeof p.tool === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(p.tool) ? { method: 'GET', path: path + p.tool, loss: 'unavailable' } : null;
-  if (route === 'addBrand' && (!keys(p, ['name']) || typeof p.name !== 'string')) return null;
+  if (route === 'addBrand' && (!keys(p, ['name'], ['request_id']) || typeof p.name !== 'string' || ('request_id' in p && !socialRequestId(p.request_id)))) return null;
   if (route === 'submitRun' && (!keys(p, ['tool', 'input', 'is_example'], ['source_ids']) || typeof p.tool !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(p.tool) || !record(p.input) || typeof p.is_example !== 'boolean' || ('source_ids' in p && (!Array.isArray(p.source_ids) || p.source_ids.length > 20 || !p.source_ids.every(id))))) return null;
   if (route === 'setBrandProject') {
     if (!keys(p, ['id', 'project_id']) || !(p.id === 'default' || id(p.id)) || !(p.project_id === null || (typeof p.project_id === 'string' && p.project_id.length >= 1 && p.project_id.length <= 160 && p.project_id.trim() === p.project_id && !/[\u0000-\u001f\u007f-\u009f]/u.test(p.project_id)))) return null;
@@ -117,8 +118,9 @@ export function encodeSocial(route: unknown, p: unknown): Encoded | null {
     payload = approve ? { content_sha256: p.content_sha256 } : {};
   }
   if (route === 'saveContent') {
-    if (!keys(p, ['title', 'body', 'brand_id', 'channel', 'planned_date', 'archived'], ['id', 'version', 'planning_slot', 'links']) || !['title', 'body', 'brand_id', 'channel', 'planned_date'].every(k => typeof p[k] === 'string') || !/^$|^\d{4}-\d{2}-\d{2}$/.test(p.planned_date as string) || (p.archived !== 0 && p.archived !== 1) || (('id' in p || 'version' in p) && (!id(p.id) || !integer(p.version)))) return null;
+    if (!keys(p, ['title', 'body', 'brand_id', 'channel', 'planned_date', 'archived'], ['id', 'version', 'planning_slot', 'links', 'request_id']) || !['title', 'body', 'brand_id', 'channel', 'planned_date'].every(k => typeof p[k] === 'string') || !/^$|^\d{4}-\d{2}-\d{2}$/.test(p.planned_date as string) || (p.archived !== 0 && p.archived !== 1) || (('id' in p || 'version' in p) && (!id(p.id) || !integer(p.version)))) return null;
     if ('links' in p && (!Array.isArray(p.links) || p.links.length > 30 || p.links.some(link => !referenceEnvelope(link)))) return null;
+    if ('request_id' in p && ('id' in p || !socialRequestId(p.request_id))) return null;
     if ('planning_slot' in p && p.planning_slot !== null && (!record(p.planning_slot) || !keys(p.planning_slot, ['start', 'duration_minutes', 'timezone']) || typeof p.planning_slot.start !== 'string' || !integer(p.planning_slot.duration_minutes) || typeof p.planning_slot.timezone !== 'string')) return null;
   }
   const body = canonical(payload);
@@ -155,6 +157,10 @@ export const sendHttp: Transport = (url, call) => new Promise<ServiceResponse>(r
   req.end(call.body);
   } catch { fail(); }
 }).catch(() => unavailable());
+/** The address in use, or null for a request stamped with the `binding` of another one: that request must not be sent. */
+export function boundAddress(config: Pick<ServiceConfig, 'get' | 'status'>, domain: ServiceDomain, binding: unknown): URL | null {
+  return binding === undefined || binding === config.status(domain).binding ? config.get(domain) : null;
+}
 export function createServices(config: ServiceConfig, transport: Transport = sendHttp) {
   const tokens = new Map<string, string>();
   async function socialRequest(base: URL, encoded: Encoded, csrf?: string): Promise<ServiceResponse> {
@@ -169,16 +175,16 @@ export function createServices(config: ServiceConfig, transport: Transport = sen
     return response;
   }
   return {
-    async work(route: unknown, params: unknown): Promise<ServiceResponse> {
+    async work(route: unknown, params: unknown, binding?: unknown): Promise<ServiceResponse> {
       try {
-        const encoded = encodeWork(route, params), base = config.get('work');
+        const encoded = encodeWork(route, params), base = boundAddress(config, 'work', binding);
         if (!encoded || !base) return unavailable();
         return await transport(new URL(encoded.path, base), { ...encoded, headers: { Accept: 'application/json', ...(encoded.body === undefined ? {} : { 'Content-Type': 'application/json', 'X-Planning-Request': '1', ...(encoded.requestId ? { 'X-Request-Id': encoded.requestId } : {}) }) } }).catch((): ServiceResponse => ({ ok: false, kind: encoded.loss }));
       } catch { return unavailable(); }
     },
-    async social(route: unknown, params: unknown): Promise<ServiceResponse> {
+    async social(route: unknown, params: unknown, binding?: unknown): Promise<ServiceResponse> {
       let encoded: Encoded | null, base: URL | null;
-      try { encoded = encodeSocial(route, params); base = config.get('social'); } catch { return unavailable(); }
+      try { encoded = encodeSocial(route, params); base = boundAddress(config, 'social', binding); } catch { return unavailable(); }
       if (!encoded || !base) return unavailable();
       if (encoded.body !== undefined && !tokens.has(base.origin)) {
         await socialRequest(base, workspaceRead());

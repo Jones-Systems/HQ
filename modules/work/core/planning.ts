@@ -1,4 +1,4 @@
-import { addDays, dayNum, monthGrid, periodBounds, resolveZone, todayISO, weekday } from './upstream/manual-planner/dates.js';
+import { addDays, dayNum, formatClock, formatStamp, monthGrid, periodBounds, resolveZone, todayISO, weekday } from './upstream/manual-planner/dates.js';
 import { CLOSED, isLive, isOpen, reviewBuckets, type ReviewBuckets } from './upstream/manual-planner/model.js';
 import { anchorsToRestore, sortByPosition } from './upstream/manual-planner/ordering.js';
 import type { Anchor } from './port';
@@ -20,6 +20,14 @@ export { anchorsForDrop, projectMove, sortByPosition, stepAnchors } from './upst
 /** Today's ISO day in the Planner's display zone (`settings.default_tz`). */
 export function plannerToday(settings: Pick<Settings, 'default_tz'>, now: Date = new Date()): string {
   return todayISO(now, resolveZone(settings.default_tz));
+}
+
+/** The time of a past moment: "6:36 PM EDT" today, and with its day, "Oct 21, 6:36 PM EDT", on any other day. */
+export function formatMoment(instant: string, zone: string | undefined, now: Date = new Date()): string {
+  const shown = resolveZone(zone);
+  const day = todayISO(new Date(instant), shown);
+  const today = todayISO(now, shown);
+  return day === today ? formatClock(instant, shown) : formatStamp(instant, shown, { year: day.slice(0, 4) !== today.slice(0, 4) });
 }
 
 /** Inclusive [first, last] days of the week containing `iso`, honoring `week_start`. */

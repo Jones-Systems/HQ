@@ -24,6 +24,14 @@ it('allowlists the r3 roots and rejects reserved storage, arbitrary connector ke
   await host.close(); await host.close(); expect(store.close).toHaveBeenCalledTimes(1);
   expect(await host.call('doc.get', { key: 'design/projects/x' })).toEqual({ ok: false, kind: 'unavailable' });
 });
+it('opens the store again after a first try that failed', async () => {
+  const store = fake(), open = vi.fn().mockRejectedValueOnce(Object.assign(new Error('No space left'), { code: 'ENOSPC' })).mockResolvedValue(store);
+  const host = createDesignHost(open);
+  expect(await host.call('doc.get', { key: 'design/projects/x' })).toEqual({ ok: false, kind: 'unavailable' });
+  expect(await host.call('doc.get', { key: 'design/projects/x' })).toEqual({ ok: true, value: null });
+  expect(await host.ready()).toBe(true);
+  await host.close(); expect(open).toHaveBeenCalledTimes(2); expect(store.close).toHaveBeenCalledTimes(1);
+});
 it('reads the exact Taste journal key and forwards create-only and numeric CAS writes', async () => {
   const store = fake(), host = createDesignHost(async () => store);
   expect(TASTE_JOURNAL_KEY).toBe('design/taste/journal.v1');

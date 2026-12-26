@@ -74,9 +74,9 @@ describe('calendar model', () => {
   });
 });
 
+import { layoutCalendarEvents } from '@hq/ui';
 import { calendarRange, draftGridEvent, gridPlanning } from '../calendar-time';
-import { sameStoredFields } from '../actions';
-import { FEATURE_HQ_EDITORIAL_TIMEBOX, draftFields } from '../../core';
+import { FEATURE_HQ_EDITORIAL_TIMEBOX, draftFields, sameStoredFields } from '../../core';
 
 describe('editorial calendar time conversion', () => {
   const draft = drafts.find((item) => item.planned_date && !item.archived)!;
@@ -92,6 +92,11 @@ describe('editorial calendar time conversion', () => {
     expect(draftGridEvent(timed, 'UTC')).toMatchObject({ day: '2026-10-23', start: 210, endDay: '2026-10-23', end: 240 });
     expect(gridPlanning(timed, '2026-10-23', 180, false, 'UTC')).toMatchObject({ ok: true, value: { planned_date: '2026-10-22', planning_slot: { start: '23:00', duration_minutes: 30, timezone: 'America/New_York' } } });
     expect(gridPlanning(timed, '2026-10-23', 240, true, 'UTC')).toMatchObject({ ok: true, value: { planning_slot: { start: '23:30', duration_minutes: 30 } } });
+  });
+  it('keeps a slot on the grid when the display clock goes back during it', () => {
+    const timed = { ...draft, planned_date: '2026-11-01', planning_slot: { start: '05:45', duration_minutes: 30, timezone: 'UTC' } };
+    const event = draftGridEvent(timed, 'America/New_York')!;
+    expect(layoutCalendarEvents([event], '2026-11-01')).toMatchObject([{ start: 105, end: 135 }]);
   });
   it('rejects ambiguous/skipped display drops and source-midnight overflow', () => {
     expect(gridPlanning(draft, '2026-03-08', 150, false, 'America/New_York').ok).toBe(false);

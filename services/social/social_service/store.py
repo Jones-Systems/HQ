@@ -137,10 +137,28 @@ class Store:
         with self._lock:
             return {row['id'] for row in self._db.execute('SELECT id FROM brands')}
 
-    def add_brand(self, brand_id: str, name: str) -> dict[str, Any]:
-        with self._transaction():
-            self._db.execute('INSERT INTO brands (id, name, project_id) VALUES (?, ?, NULL)', (brand_id, name))
+    def add_brand(self, brand_id: str, name: str, request_id: str | None = None) -> dict[str, Any]:
+        """Add a brand, or return the one ``request_id`` already made and change nothing."""
+        with self._transaction() as db:
+            made = self._made(db, 'brand-request', request_id)
+            if made:
+                return dict(db.execute('SELECT id, name, project_id FROM brands WHERE id = ?', (made,)).fetchone())
+            db.execute('INSERT INTO brands (id, name, project_id) VALUES (?, ?, NULL)', (brand_id, name))
+            self._remember(db, 'brand-request', request_id, brand_id)
         return {'id': brand_id, 'name': name, 'project_id': None}
+
+    # What a request ID made is kept as an ``extensions`` row, so the schema version stays the same and an older service
+    # can still open the data.
+
+    @staticmethod
+    def _made(db: sqlite3.Connection, kind: str, request_id: str | None) -> str | None:
+        row = db.execute('SELECT payload FROM extensions WHERE kind = ? AND id = ?', (kind, request_id)).fetchone()
+        return json.loads(row['payload'])['id'] if row else None
+
+    @staticmethod
+    def _remember(db: sqlite3.Connection, kind: str, request_id: str | None, identifier: str) -> None:
+        if request_id:
+            db.execute('INSERT INTO extensions (kind, id, payload) VALUES (?, ?, ?)', (kind, request_id, _dumps({'id': identifier})))
 
     # ------------------------------------------------------------------ drafts
 
@@ -155,9 +173,15 @@ class Store:
         return _draft(row) if row else None
 
     def save_draft(self, draft: DraftInput, *, new_id: Callable[[], str], now: str, timezones: bool) -> dict[str, Any]:
-        """Create (no target) or update (id and version must both match). Returns the stored draft."""
+        """Create (no target) or update (id and version must both match). Returns the stored draft.
+
+        A create whose ``request_id`` already made a draft returns that draft as it is now and changes nothing.
+        """
         with self._transaction() as db:
             if draft.target is None:
+                made = self._made(db, 'draft-request', draft.request_id)
+                if made:
+                    return _draft(db.execute('SELECT * FROM content WHERE id = ?', (made,)).fetchone())
                 identifier = new_id()
                 db.execute(
                     'INSERT INTO content (id, title, body, brand_id, channel, planned_date, planning_slot, links,'
@@ -165,6 +189,7 @@ class Store:
                     (identifier, draft.title, draft.body, draft.brand_id, draft.channel, draft.planned_date,
                      None if draft.slot is UNSET or draft.slot is None else _dumps(draft.slot),
                      _dumps([] if draft.links is UNSET else draft.links), draft.archived, now))
+                self._remember(db, 'draft-request', draft.request_id, identifier)
             else:
                 identifier, version = draft.target
                 stored = db.execute('SELECT * FROM content WHERE id = ?', (identifier,)).fetchone()
