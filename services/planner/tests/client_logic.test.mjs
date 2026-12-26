@@ -17,7 +17,7 @@ import {
   dateState, formatValue, isoWeekOf, monthGrid, periodBounds, primaryDate, valueContaining,
 } from '../public/js/dates.js';
 import { matchesFilters, reviewBuckets } from '../public/js/model.js';
-import { anchorsForDrop, anchorsToRestore, projectMove, stepAnchors } from '../public/js/ordering.js';
+import { anchorsForDrop, anchorsToRestore, projectMove, sortByPosition, stepAnchors } from '../public/js/ordering.js';
 
 test('period bounds never invent a day for coarse precisions', () => {
   assert.deepEqual(periodBounds('month', '2027-02'), ['2027-02-01', '2027-02-28']);
@@ -150,6 +150,33 @@ test('projected board move without an anchor or place lands at the bottom, as on
     assert.deepEqual(order(), expected, JSON.stringify(anchors));
   }
   seed([], 1);
+});
+
+test('a capture that renumbers a restored column refreshes the board order', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const before = 5;
+  const restored = [
+    { id: 'first', status: 'next', position: -(2 ** 63) },
+    { id: 'second', status: 'next', position: 0 },
+  ];
+  const captured = { id: 'captured', status: 'next', position: 1024 };
+  seed(restored, before);
+  const calls = heldFetch();
+
+  const write = st.mutate({ method: 'POST', path: '/api/items', body: { title: 'Capture', status: 'next' } });
+  assert.equal(calls[0].path, '/api/items');
+  calls[0].resolve(ok({ item: captured, state_version: before + 2 }));
+  await write;
+  assert.equal(st.state.version, before + 2);
+  assert.deepEqual(sortByPosition(st.state.items), [...restored, captured]);
+
+  t.mock.timers.tick(250);
+  await flush();
+  assert.deepEqual(calls.map((c) => [c.init.method, c.path]), [['POST', '/api/items'], ['GET', '/api/state']]);
+  const items = [captured, { ...restored[0], position: 2048 }, { ...restored[1], position: 3072 }];
+  calls[1].resolve(ok({ items, settings: SETTINGS, state_version: before + 2 }));
+  await flush();
+  assert.deepEqual(sortByPosition(st.state.items), items);
 });
 
 test('a snapshot that started before a confirmed write does not roll that write back', async () => {

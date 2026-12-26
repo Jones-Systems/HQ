@@ -1064,34 +1064,71 @@ class RestoredPositionLimits(StoreTestCase):
     def test_capture_after_restoring_position_limits(self):
         original = self.restore_columns({"next": [self.MIN_POSITION, self.MIN_POSITION + 1],
                                          "active": [self.MAX_POSITION - 1, self.MAX_POSITION]})
-        for status in ("next", "active"):
+        for status, version_step in (("next", 2), ("active", 1)):
             with self.subTest(status=status):
-                code, _, _ = self.store.create_item({"title": "Captured", "status": status})
-                self.assertEqual(code, 201)
+                before = self.store.version()
+                code, result, _ = self.store.create_item({"title": "Captured", "status": status})
+                self.assertEqual((code, result["state_version"]), (201, before + version_step))
                 restored = [item for item in original if item["status"] == status]
                 column = self.assert_column_order(status, ["Captured", *(item["title"] for item in restored)])
                 self.assertEqual([item["revision"] for item in column[1:]],
                                  [item["revision"] for item in restored])
 
+    def test_renumbered_capture_replays_its_version_until_evicted(self):
+        self.restore_columns({"next": [self.MIN_POSITION]})
+        before = self.store.version()
+        with patch("planning.store.MAX_REMEMBERED_REQUESTS", 1):
+            _, result, _ = self.store.create_item({"title": "Captured", "status": "next"}, "capture-01", "bytes")
+            replay = self.store.replay_request("capture-01", "bytes", before, "resend",
+                                               lambda: self.fail("replayed capture was applied again"))
+            self.assertEqual(replay, (200, {"outcome": "replayed", "status": 201, "response": result}, True))
+            self.assertEqual((result["state_version"], self.store.version()), (before + 2, before + 2))
+
+            self.store.create_item({"title": "Later"}, "capture-02", "later")
+            floor = self.store.api_version()["request_retention"]["evicted_through_version"]
+            self.assertEqual(floor, before + 2)
+            with self.assertRaises(StoreError) as caught:
+                self.store.replay_request("capture-01", "bytes", before, "resend",
+                                          lambda: self.fail("evicted capture was applied again"))
+            self.assertEqual((caught.exception.status, caught.exception.code), (409, "replay_indeterminate"))
+
+    def test_renumbering_rolls_back_when_state_version_cannot_advance_by_two(self):
+        self.restore_columns({"next": [self.MIN_POSITION, 0]})
+        max_version = 2**63 - 1
+        self.store._conn.execute("UPDATE meta SET value=? WHERE key='state_version'", (str(max_version - 1),))
+        before = self.store.export()
+        with self.assertRaises(StoreError) as caught:
+            self.store.create_item({"title": "Rejected", "status": "next"}, "capture-01", "bytes")
+
+        self.assertEqual((caught.exception.status, caught.exception.code), (500, "counter_exhausted"))
+        after = self.store.export()
+        self.assertEqual(after, dict(before, exported_at=after["exported_at"]))
+        self.assertEqual(self.store.replay_request("capture-01", "bytes", max_version - 1, "lookup", None),
+                         (200, {"outcome": "not_applied"}, False))
+        _, result, _ = self.store.create_item({"title": "Allowed"})
+        self.assertEqual(result["state_version"], max_version)
+
     def test_batch_capture_reserves_positions_for_the_whole_column(self):
         self.restore_columns({"next": [self.MIN_POSITION + POSITION_STEP, 0],
                               "active": [self.MAX_POSITION]})
+        before = self.store.version()
         code, result, _ = self.store.create_batch({"items": [
             {"title": "First", "status": "next"}, {"title": "Active capture", "status": "active"},
             {"title": "Second", "status": "next"},
         ]})
-        self.assertEqual(code, 201)
+        self.assertEqual((code, result["state_version"]), (201, before + 2))
         self.assert_column_order("next", ["First", "Second", "next 1", "next 2"])
         self.assert_column_order("active", ["Active capture", "active 1"])
         self.assertEqual(result["items"], [self.store.get_item(item["id"]) for item in result["items"]])
 
     def test_status_change_after_restoring_position_limits(self):
         self.restore_columns({"next": [self.MIN_POSITION], "active": [self.MAX_POSITION]})
-        for status in ("next", "active"):
+        for status, version_step in (("next", 2), ("active", 1)):
             with self.subTest(status=status):
                 item = self.create(title="Moved")
-                code, _, _ = self.store.update_item(item["id"], item["revision"], {"status": status})
-                self.assertEqual(code, 200)
+                before = self.store.version()
+                code, result, _ = self.store.update_item(item["id"], item["revision"], {"status": status})
+                self.assertEqual((code, result["state_version"]), (200, before + version_step))
                 self.assert_column_order(status, ["Moved", f"{status} 1"])
 
     def test_merge_reserves_positions_at_and_near_the_maximum(self):
@@ -1100,19 +1137,21 @@ class RestoredPositionLimits(StoreTestCase):
         original = self.restore_columns(columns)
         incoming = [dict(item, id=f"{index:016x}", title=f"Imported {item['title']}", position=0)
                     for index, item in enumerate(original, start=1)]
+        before = self.store.version()
         code, result, _ = self.store.import_data(dict(self.store.export(), items=incoming, history=[]), "merge")
-        self.assertEqual((code, result["imported"]), (200, len(incoming)))
+        self.assertEqual((code, result["imported"], result["state_version"]), (200, len(incoming), before + 2))
         for status in columns:
             self.assert_column_order(status, [item["title"] for item in original + incoming if item["status"] == status])
 
     def test_examples_append_after_restoring_position_limits(self):
         self.restore_columns({"next": [0, self.MAX_POSITION], "inbox": [self.MIN_POSITION]})
+        before = self.store.version()
         examples = [{"title": "First example", "status": "next"},
                     {"title": "Second example", "status": "next"},
                     {"title": "Inbox example", "status": "inbox"}]
         with patch("planning.store._examples.build", return_value=examples):
             code, result, _ = self.store.load_examples()
-        self.assertEqual((code, result["created"]), (201, 3))
+        self.assertEqual((code, result["created"], result["state_version"]), (201, 3, before + 2))
         self.assert_column_order("next", ["next 1", "next 2", "First example", "Second example"])
         self.assert_column_order("inbox", ["inbox 1", "Inbox example"])
 

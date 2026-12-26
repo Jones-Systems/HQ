@@ -73,10 +73,23 @@ class StoreError(Exception):
         return {"error": self.code, "message": self.message, **self.extra}
 
 
+class _MutationCursor(sqlite3.Cursor):
+    def __init__(self, connection: sqlite3.Connection):
+        super().__init__(connection)
+        self.renumbered_positions = False
+
+
 def _next_revision(revision: int) -> int:
     if not isinstance(revision, int) or isinstance(revision, bool) or revision >= _SQLITE_MAX_INTEGER:
         raise StoreError(500, "counter_exhausted", "The item revision cannot be incremented.")
     return revision + 1
+
+
+def _next_state_version(version: int, *, step: int = 1) -> int:
+    next_version = version + step
+    if next_version > _SQLITE_MAX_INTEGER:
+        raise StoreError(500, "counter_exhausted", "The workspace version cannot be incremented.")
+    return next_version
 
 
 def _strict_json(value: object) -> bool:
@@ -639,13 +652,15 @@ class Store:
             replay = self._replay(self._conn, request_id, fingerprint)
             if replay is not None:
                 return replay
-            cur = self._conn.cursor()
+            cur = self._conn.cursor(factory=_MutationCursor)
             cur.execute("BEGIN IMMEDIATE")
             try:
-                next_version = self._version(cur) + 1
-                if next_version > _SQLITE_MAX_INTEGER:
-                    raise StoreError(500, "counter_exhausted", "The workspace version cannot be incremented.")
+                version = self._version(cur)
+                next_version = _next_state_version(version)
                 status, payload = apply(cur)
+                if cur.renumbered_positions:
+                    # A version gap makes the client reload positions missing from the response.
+                    next_version = _next_state_version(version, step=2)
                 cur.execute("UPDATE meta SET value=? WHERE key='state_version'", (str(next_version),))
                 payload["state_version"] = next_version
                 if request_id:
@@ -724,7 +739,7 @@ class Store:
     def _load(self, cur, item_id: str, derived: bool = True) -> dict:
         return self._row_to_item(cur.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone(), derived)
 
-    def _edge_position(self, cur, status: str, *, top: bool, count: int = 1) -> int:
+    def _edge_position(self, cur: _MutationCursor, status: str, *, top: bool, count: int = 1) -> int:
         fn = "MIN" if top else "MAX"
         position = cur.execute(f"SELECT {fn}(position) FROM items WHERE status=?", (status,)).fetchone()[0]
         if position is None:
@@ -739,6 +754,7 @@ class Store:
         first = count + 1 if top else 1
         for index, item_id in enumerate(ids, start=first):
             cur.execute("UPDATE items SET position=? WHERE id=?", (index * POSITION_STEP, item_id))
+        cur.renumbered_positions = True
         return (count if top else len(ids) + 1) * POSITION_STEP
 
     def _log(self, cur, item_id: str, action: str, detail: dict) -> None:
