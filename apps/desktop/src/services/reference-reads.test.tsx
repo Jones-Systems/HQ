@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import * as Work from '@hq/work';
+import { envelope } from '../../../../modules/work/references/test/fixtures';
 import { resetWorkDurability } from '../../../../modules/work/core';
 import { registeredPersistence } from '../../../../modules/work/core/durability';
 import { createExampleWorkspace } from '../../../../modules/social/nav';
@@ -24,6 +25,11 @@ it('reference reads and the mounted Work use one example port; search does not b
   const status = vi.fn(async () => unconfigured);
   const domains = createServiceDomains(() => ({ config: { status }, work: { call: unavailable }, social: { call: unavailable } }), { planner: example });
   const before = await domains.referenceReads.work.snapshot();
+  const first = before.items[0]!;
+  const provider = Work.createWorkReferenceProvider(props.context.id, domains.referenceReads.work);
+  const reference = { ...envelope, projectId: props.context.id, entityId: first.id, sourceRevision: String(first.revision) };
+  expect(await provider.resolve(reference)).toMatchObject({ status: 'available', latestTitle: first.title });
+  expect(await provider.resolve({ ...reference, entityId: 'gone' })).toMatchObject({ status: 'missing' });
   expect(bind).not.toHaveBeenCalled();
   render(<domains.Work {...props} />);
   await screen.findByRole('region', { name: 'Work service' });
@@ -31,6 +37,30 @@ it('reference reads and the mounted Work use one example port; search does not b
   expect(example).toHaveBeenCalledTimes(1);
   expect(status).toHaveBeenCalledTimes(1);
   expect((await domains.referenceReads.work.snapshot()).items).toEqual(before.items);
+});
+
+it('resolves live Work items through the bound read route without mounting or falling back', async () => {
+  const bind = vi.spyOn(Work, 'setWorkSessionPort');
+  const example = vi.fn(Work.examplePlanner);
+  const first = (await Work.examplePlanner().snapshot()).items[0]!;
+  const item = { ...first, id: envelope.entityId, revision: 1 };
+  const call = vi.fn().mockResolvedValueOnce({ ok: true, status: 200, body: { item }, replayed: false })
+    .mockResolvedValueOnce({ ok: true, status: 404, body: null, replayed: false })
+    .mockResolvedValueOnce({ ok: true, status: 503, body: null, replayed: false })
+    .mockRejectedValueOnce(new Error('offline'));
+  const domains = createServiceDomains(() => ({
+    config: { status: async () => ({ ...configured, binding: 'selected' }) }, work: { call }, social: { call: unavailable },
+  }), { planner: example }, envelope.projectId);
+  const provider = Work.createWorkReferenceProvider(envelope.projectId, domains.referenceReads.work);
+  expect(await provider.resolve({ ...envelope, entityId: 'gone' })).toMatchObject({ status: 'missing' });
+  expect(call).not.toHaveBeenCalled();
+  expect(await provider.resolve(envelope)).toMatchObject({ status: 'available', latestTitle: item.title });
+  expect(await provider.resolve(envelope)).toMatchObject({ status: 'missing' });
+  expect(await provider.resolve(envelope)).toMatchObject({ status: 'unavailable' });
+  expect(await provider.resolve(envelope)).toMatchObject({ status: 'unavailable' });
+  expect(call.mock.calls).toEqual(Array(4).fill(['item', { id: item.id }, 'selected']));
+  expect(example).not.toHaveBeenCalled();
+  expect(bind).not.toHaveBeenCalled();
 });
 
 it('Social reads share the selected example including later changes', async () => {
@@ -65,6 +95,7 @@ it('missing or failed configuration remains unavailable and never creates exampl
   for (const getServices of [() => undefined, () => ({ config: { status: async () => { throw Error('Unavailable'); } }, work: { call: unavailable }, social: { call: unavailable } })]) {
     const domains = createServiceDomains(getServices, { planner, social });
     await expect(domains.referenceReads.work.snapshot()).rejects.toBeDefined();
+    await expect(domains.referenceReads.work.item(envelope.entityId)).rejects.toMatchObject({ error: { kind: 'unavailable' } });
     await expect(domains.referenceReads.social.snapshot()).rejects.toMatchObject({ error: { kind: 'unavailable' } });
   }
   expect(planner).not.toHaveBeenCalled(); expect(social).not.toHaveBeenCalled();

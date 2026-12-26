@@ -1,11 +1,50 @@
 import { describe, expect, it, vi } from 'vitest';
 import { parseReference } from '@hq/contracts';
+import { PlannerPortError } from '../../core';
 import { createWorkReferenceProvider } from '../provider';
 import { setup, fixedNow, NOW, item } from '../../board/test/fixtures';
 
 import { envelope } from './fixtures';
 
 describe('synthetic Work ReferenceProvider', () => {
+  it('resolves only the requested item with the local clock and still searches the board', async () => {
+    const env = await setup();
+    const snapshot = vi.fn(env.fixture.port.snapshot);
+    const current = env.byId(envelope.entityId);
+    const readItem = vi.fn().mockResolvedValueOnce(current)
+      .mockResolvedValueOnce({ ...current, title: 'Updated', revision: 2 })
+      .mockResolvedValueOnce({ ...current, revision: 3, archived_at: NOW });
+    const provider = createWorkReferenceProvider(envelope.projectId, { snapshot, item: readItem }, fixedNow);
+    expect(await provider.resolve({ ...envelope, projectId: 'elsewhere' })).toEqual({
+      status: 'unknown', observedAt: NOW, targetProjectId: envelope.projectId,
+    });
+    expect(await provider.resolve({ ...envelope, kind: 'draft' })).toEqual({ status: 'unknown', observedAt: NOW });
+    expect(readItem).not.toHaveBeenCalled();
+    const target = { observedAt: NOW, targetProjectId: envelope.projectId, destination: 'item/it-seed' };
+    expect(await provider.resolve(envelope)).toEqual({ ...target, status: 'available', latestTitle: current.title, latestRevision: '1' });
+    expect(await provider.resolve(envelope)).toEqual({ ...target, status: 'changed', latestTitle: 'Updated', latestRevision: '2' });
+    expect(await provider.resolve(envelope)).toEqual({ ...target, status: 'archived', latestTitle: current.title, latestRevision: '3' });
+    expect(snapshot).not.toHaveBeenCalled();
+    expect(await provider.find('seed', { projectId: envelope.projectId, limit: 1 })).toHaveLength(1);
+    expect(snapshot).toHaveBeenCalledTimes(1);
+    expect(readItem.mock.calls).toEqual([[envelope.entityId], [envelope.entityId], [envelope.entityId]]);
+  });
+
+  it('treats only a typed item miss as missing and never retries the board on error', async () => {
+    const snapshot = vi.fn();
+    const readItem = vi.fn().mockRejectedValueOnce(new PlannerPortError({ kind: 'not_found' }))
+      .mockRejectedValueOnce({ error: { kind: 'not_found' } })
+      .mockRejectedValueOnce(new PlannerPortError({ kind: 'unavailable' }))
+      .mockResolvedValueOnce(item('different', 'Other item', 'inbox', 1));
+    const provider = createWorkReferenceProvider(envelope.projectId, { snapshot, item: readItem }, fixedNow);
+    expect(await provider.resolve(envelope)).toEqual({ status: 'missing', observedAt: NOW });
+    for (let i = 0; i < 3; i++) expect(await provider.resolve(envelope)).toEqual({ status: 'unavailable', observedAt: NOW });
+    expect(snapshot).not.toHaveBeenCalled();
+    snapshot.mockRejectedValueOnce(new PlannerPortError({ kind: 'not_found' }));
+    expect(await createWorkReferenceProvider(envelope.projectId, { snapshot }, fixedNow).resolve(envelope))
+      .toEqual({ status: 'unavailable', observedAt: NOW });
+  });
+
   it('exposes the exact read-only interface and scoped, bounded search, including archives', async () => {
     const env = await setup({ items: [item('it-seed', 'Seed plan', 'inbox', 1), item('it-old', 'Old seed plan', 'done', 2, { archived_at: NOW })] });
     const provider = createWorkReferenceProvider(envelope.projectId, env.fixture.port, fixedNow);

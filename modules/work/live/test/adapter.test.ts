@@ -70,6 +70,18 @@ const CURRENT = {
 const http = (status: number, body: unknown): ServiceResponse => ({ ok: true, status, body, replayed: false });
 
 describe('the live port surface', () => {
+  it('reads a single matching item and rejects invalid ids before calling the bridge', async () => {
+    const wire = scripted({ item: [http(200, { item: CURRENT })] });
+    const planner = createPlannerLive(wire.transport);
+    expect(await failure(planner.item('gone'))).toEqual({ kind: 'not_found' });
+    expect(await planner.item(CURRENT.id)).toEqual(CURRENT);
+    expect(await failure(planner.item('item00000002'))).toEqual({ kind: 'unavailable', reason: 'incompatible' });
+    expect(wire.calls).toEqual([
+      { route: 'item', params: { id: CURRENT.id } },
+      { route: 'item', params: { id: 'item00000002' } },
+    ]);
+  });
+
   it('exposes exactly the Planner API keys, and a recovery of check, apply, release and the intent pair', () => {
     const planner = createPlannerLive(answering(http(500, null)).transport);
     expect(Object.keys(planner.port).sort()).toEqual([...PLANNER_PORT_KEYS].sort());
@@ -116,6 +128,7 @@ describe('error mapping (every HTTP answer is ok: true; branch on status)', () =
     const planner = createPlannerLive({ call: async (route) => { if (route === 'version') return http(200, { state_version: 1 }); throw new Error('bridge gone'); } });
     expect(await failure(planner.port.markReviewed('item00000001', 3, 'req-thrown-01'))).toEqual({ kind: 'unknown', requestId: 'req-thrown-01' });
     expect(await failure(planner.port.snapshot())).toEqual({ kind: 'unavailable', reason: 'unreachable' });
+    expect(await failure(planner.item(CURRENT.id))).toEqual({ kind: 'unavailable', reason: 'unreachable' });
   });
 
   it.each([
@@ -128,8 +141,9 @@ describe('error mapping (every HTTP answer is ok: true; branch on status)', () =
     ['404', http(404, { error: 'not_found' }), { kind: 'not_found' }],
     ['a redirect', http(302, null), { kind: 'unavailable', reason: 'incompatible' }],
     ['a malformed body', http(200, { history: [{ at: 1 }] }), { kind: 'unavailable', reason: 'incompatible' }],
-  ])('a history read answered %s', async (_, response, expected) => {
+  ])('item and history reads answered %s', async (_, response, expected) => {
     const planner = createPlannerLive(answering(response).transport);
+    expect(await failure(planner.item(CURRENT.id))).toEqual(expected);
     expect(await failure(planner.port.history('item00000001'))).toEqual(expected);
   });
 
@@ -515,7 +529,7 @@ describe('PlannerLive.health', () => {
   it('is not a port member and probes through the adapter transport, reading only the version', async () => {
     const wire = scripted({ version: [http(200, { state_version: 4, api: 2, features: all, request_retention: { max: 2000, evicted_through_version: 1 } })] });
     const planner = createPlannerLive(wire.transport);
-    expect(Object.keys(planner).sort()).toEqual(['health', 'ledger', 'port', 'recovery']);
+    expect(Object.keys(planner).sort()).toEqual(['health', 'item', 'ledger', 'port', 'recovery']);
     expect(Object.keys(planner.port).sort()).toEqual([...PLANNER_PORT_KEYS].sort());
     expect(await planner.health()).toMatchObject({
       status: 'ready', api: 2, stateVersion: 4, features: all, limits: [], retention: { max: 2000, evictedThroughVersion: 1 },

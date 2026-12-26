@@ -1,4 +1,5 @@
 import { clonePlain } from '../core/clone';
+import type { Item } from '../core/types';
 import {
   PlannerPortError, REPLAY_FEATURE,
   type Anchor, type ApplyResult, type CheckResult, type HistoryEntry, type PlannerError, type PlannerHealth, type PlannerPort,
@@ -12,7 +13,7 @@ import {
   type PlannerTransport, type ServiceResponse, type WorkMutationCall, type WorkParams, type WorkRoute, type WorkServiceParams,
 } from './transport';
 import {
-  canonicalFields, canonicalSettings, decodeCurrent, decodeError, decodeHistory, decodeReplay, decodeSettingsWrite,
+  canonicalFields, canonicalSettings, decodeCurrent, decodeError, decodeHistory, decodeItemBody, decodeReplay, decodeSettingsWrite,
   decodeSnapshot, decodeVersion, decodeWrite, deepFreeze, fieldErrors, intentKey,
 } from './wire';
 
@@ -63,6 +64,7 @@ export interface PlannerLive {
   port: PlannerPort;
   recovery: PlannerRecovery;
   ledger: LedgerView;
+  item(id: string): Promise<Item>;
   /** One explicit connection check over this adapter's transport. It reads only `GET /api/version`; deliberately not part of the port. */
   health(): Promise<PlannerHealth>;
 }
@@ -148,6 +150,13 @@ export function createPlannerLive(transport: PlannerTransport): PlannerLive {
     const snapshot = await read('state', {}, decodeSnapshot);
     observe(snapshot.stateVersion, snapshot.features);
     return snapshot;
+  }
+
+  async function readItem(id: string): Promise<Item> {
+    if (!ENTITY_ID_PATTERN.test(id)) return fail({ kind: 'not_found' });
+    const item = await read('item', { id }, decodeItemBody);
+    if (item.id !== id) return fail(unavailable('incompatible'));
+    return item;
   }
 
   async function readVersion(): Promise<number> {
@@ -386,7 +395,7 @@ export function createPlannerLive(transport: PlannerTransport): PlannerLive {
     },
   };
 
-  return { port, recovery, ledger: view, health: () => probePlanner(transport) };
+  return { port, recovery, ledger: view, item: readItem, health: () => probePlanner(transport) };
 }
 
 /** The live PlannerPort alone. Prefer `createPlannerLive`, whose recovery resolves unknown writes safely. */
