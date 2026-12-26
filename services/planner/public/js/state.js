@@ -334,7 +334,7 @@ async function drainUnconfirmed() {
       retryLoading = true;
       await load({ quiet: true });
       retryLoading = false;
-      if (!retryAgain || state.connection === 'offline') return failures;
+      if (!retryAgain) return failures;
     }
   } finally {
     retryLoading = false;

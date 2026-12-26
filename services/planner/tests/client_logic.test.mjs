@@ -736,6 +736,69 @@ test('reconnecting during a reconnect snapshot reads the new workspace', async (
   assert.equal(st.state.byId.has(oldCard.id), false);
 });
 
+for (const pendingWrite of [false, true]) {
+  const condition = pendingWrite ? 'with a pending write' : 'without pending writes';
+  test(`a newer reconnect survives an older snapshot failure ${condition}`, async (t) => {
+    const oldCard = { id: 'old' };
+    const initialVersion = pendingWrite ? 1 : 12;
+    await seed([oldCard], initialVersion);
+    const calls = heldFetch(t);
+
+    st.state.connection = 'offline';
+    const first = st.checkServer();
+    assert.equal(calls[0]?.path, '/api/version');
+    calls[0].resolve(ok({ state_version: initialVersion }));
+    await flush();
+    const oldRead = calls[1];
+    assert.equal(oldRead?.path, '/api/state');
+
+    const saved = { id: 'saved', title: 'Capture' };
+    if (pendingWrite) {
+      const write = st.mutate({ method: 'POST', path: '/api/items', body: { fields: { title: saved.title } } });
+      assert.equal(calls[2]?.path, '/api/items');
+      calls[2].reject(new TypeError('connection reset'));
+      await assert.rejects(write, NetworkError);
+    } else {
+      const lost = st.checkServer();
+      assert.equal(calls[2]?.path, '/api/version');
+      calls[2].reject(new TypeError('connection reset'));
+      await lost;
+    }
+    assert.equal(st.state.connection, 'offline');
+
+    const second = st.checkServer();
+    assert.equal(calls[3]?.path, '/api/version');
+    calls[3].resolve(ok({ state_version: 2 }));
+    await flush();
+    assert.equal(st.state.connection, 'online');
+    assert.equal(calls.length, 4, 'the newer reconnect waits for the old snapshot');
+
+    oldRead.reject(new TypeError('connection reset'));
+    await flush();
+    if (pendingWrite) {
+      const replay = calls[4];
+      assert.equal(replay?.path, '/api/requests/replay', 'the newer reconnect replays the pending write');
+      assert.equal(replay.body.request_id, calls[2].init.headers['X-Request-Id']);
+      replay.resolve(ok({ outcome: 'replayed', status: 201, response: { item: saved, state_version: 2 } }));
+      await flush();
+    }
+
+    const latestCard = { id: 'latest' };
+    const items = pendingWrite ? [oldCard, saved, latestCard] : [latestCard];
+    const version = pendingWrite ? 3 : 2;
+    const snapshotIndex = pendingWrite ? 5 : 4;
+    const snapshot = calls[snapshotIndex];
+    assert.equal(snapshot?.path, '/api/state', 'the newer reconnect reads a fresh snapshot');
+    snapshot.resolve(ok({ items, settings: SETTINGS, state_version: version }));
+    await Promise.all([first, second]);
+    assert.equal(st.state.connection, 'online');
+    assert.equal(st.state.version, version);
+    assert.deepEqual(st.state.items, items);
+    assert.equal(st.state.unconfirmed.length, 0);
+    assert.equal(calls.length, snapshotIndex + 1);
+  });
+}
+
 for (const reconnectDuringRead of [true, false]) {
   const timing = reconnectDuringRead ? 'during the held snapshot' : 'after the held snapshot';
   test(`a write with a lost reply is replayed when the next reconnect arrives ${timing}`, async (t) => {
