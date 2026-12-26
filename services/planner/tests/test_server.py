@@ -59,6 +59,12 @@ class AppTestCase(StoreTestCase):
 
 
 class Shutdown(AppTestCase):
+    def test_stalled_response_cannot_hold_shutdown_indefinitely(self):
+        with ThreadPoolExecutor(max_workers=1) as pool, self.app.response_slot():
+            stopping = pool.submit(self.app.stop, response_timeout=0.01)
+            stopping.result(timeout=1)
+            self.assertEqual(self.call("GET", "/api/version")[0].status, 503)
+
     def test_stop_drains_active_calls_and_refuses_late_requests(self):
         reading = threading.Event()
         release = threading.Event()
@@ -387,6 +393,43 @@ class _FakeServer:
 
 class HandlerTransport(AppTestCase):
     """Drives the real request handler in-process; no socket is opened."""
+
+    def test_stop_waits_for_export_through_final_flush(self):
+        self.create(title="In flight")
+        flushing = threading.Event()
+        release = threading.Event()
+        draining = threading.Event()
+        wait = self.app._requests.wait
+        conn = _FakeConnection(f"GET /api/export HTTP/1.1\r\nHost: {HOST}\r\nConnection: close\r\n\r\n".encode())
+        handler = make_handler(self.app)
+        handler.log_message = lambda *args: None
+        handler.wbufsize = 8192  # Use the connection's makefile for buffered writes.
+
+        def flush():
+            flushing.set()
+            self.assertTrue(release.wait(3))
+
+        def wait_for_write(timeout=None):
+            draining.set()
+            return wait(timeout)
+
+        conn.wfile.flush = flush
+        with ThreadPoolExecutor(max_workers=2) as pool, \
+                patch.object(self.app._requests, "wait", wait_for_write):
+            active = pool.submit(handler, conn, ("127.0.0.1", 50000), _FakeServer())
+            try:
+                self.assertTrue(flushing.wait(3))
+                head, _, body = conn.wfile.getvalue().partition(b"\r\n\r\n")
+                self.assertIn(f"Content-Length: {len(body)}".encode(), head)
+                self.assertEqual(json.loads(body)["items"][0]["title"], "In flight")
+                stopping = pool.submit(self.app.stop)
+                stopping.add_done_callback(lambda _: draining.set())
+                self.assertTrue(draining.wait(3))
+                self.assertFalse(stopping.done(), "shutdown returned before the response flushed")
+            finally:
+                release.set()
+            active.result(timeout=3)
+            stopping.result(timeout=3)
 
     def raw(self, request: bytes) -> tuple[str, dict, bytes]:
         handler_cls = make_handler(self.app)
