@@ -56,8 +56,7 @@ _SQLITE_MAX_INTEGER = 2**63 - 1
 _SQLITE_MIN_INTEGER = -_SQLITE_MAX_INTEGER - 1
 _JS_MAX_SAFE_INTEGER = 2**53 - 1
 _JS_MIN_SAFE_INTEGER = -_JS_MAX_SAFE_INTEGER
-_UPLOAD_MAX_INTEGER = 2**53
-_BACKUP_COUNTER_WIDTH = len(str(_SQLITE_MAX_INTEGER))
+_BACKUP_COUNTER_WIDTH = len(str(_JS_MAX_SAFE_INTEGER))
 _ENUM_FIELDS = ("title", "kind", "status", "motivation", "horizon", "priority", "area")
 _JSON_FIELDS = {"next_steps": "next_steps", "references": "refs", "dates": "dates"}
 
@@ -117,12 +116,20 @@ def _export_data(state_version: int, settings: dict, items: list[dict], history:
 
 
 def _encode_backup(data: dict, size_error: str) -> bytes:
-    # Repeated restores can widen the version and revisions. Reserve their full
-    # SQLite integer widths so the same contents continue to fit on undo.
-    headroom = max(0, _BACKUP_COUNTER_WIDTH - len(str(data["state_version"])))
-    headroom += sum(max(0, _BACKUP_COUNTER_WIDTH - len(str(item["revision"]))) for item in data["items"])
+    items = data["items"]
     encoded = json.dumps(data, indent=1).encode("utf-8")
-    if len(encoded) + headroom > MAX_BACKUP_BYTES:
+    size = len(encoded)
+    if any(not _JS_MIN_SAFE_INTEGER <= item["position"] <= _JS_MAX_SAFE_INTEGER for item in items):
+        # Legacy positions can grow when the affected columns are renumbered on restore.
+        renumbered = [dict(item) for item in items]
+        _renumber_unsafe_positions(renumbered)
+        renumbered_size = len(json.dumps(dict(data, items=renumbered), indent=1).encode("utf-8"))
+        size = max(size, renumbered_size)
+
+    # Reserve the full safe-integer widths so later counter increments fit on undo.
+    headroom = max(0, _BACKUP_COUNTER_WIDTH - len(str(data["state_version"])))
+    headroom += sum(max(0, _BACKUP_COUNTER_WIDTH - len(str(item["revision"]))) for item in items)
+    if size + headroom > MAX_BACKUP_BYTES:
         raise StoreError(500, "backup_failed", size_error)
     return encoded
 
@@ -596,13 +603,9 @@ class Store:
                 for item in items:
                     previous_revision = current.get(item["id"])
                     if previous_revision is not None:
-                        revision = item["revision"]
-                        # The historical upload limit can advance the stored revision on its own.
-                        at_upload_limit = not from_backup and revision == _UPLOAD_MAX_INTEGER
-                        if not at_upload_limit or revision <= previous_revision:
-                            revision = max(revision, previous_revision) + 1
-                            if revision > counter_limit:
-                                raise StoreError(500, "backup_failed", counter_error)
+                        revision = max(item["revision"], previous_revision) + 1
+                        if revision > counter_limit:
+                            raise StoreError(500, "backup_failed", counter_error)
                         item = dict(item, revision=revision)
                     to_insert.append(item)
                 if from_backup:
@@ -863,9 +866,8 @@ class Store:
         if not from_backup and len(raw_items) > MAX_IMPORT_ITEMS:
             raise StoreError(422, "invalid_import", f"Imports are limited to {MAX_IMPORT_ITEMS} items.")
         # Backups may carry legacy SQLite positions, which are renumbered on restore.
-        max_revision = _JS_MAX_SAFE_INTEGER if from_backup else _UPLOAD_MAX_INTEGER
-        min_position = _SQLITE_MIN_INTEGER if from_backup else -_UPLOAD_MAX_INTEGER
-        max_position = _SQLITE_MAX_INTEGER if from_backup else _UPLOAD_MAX_INTEGER
+        min_position = _SQLITE_MIN_INTEGER if from_backup else _JS_MIN_SAFE_INTEGER
+        max_position = _SQLITE_MAX_INTEGER if from_backup else _JS_MAX_SAFE_INTEGER
         problems, items, seen = [], [], set()
         meta_keys = {"id", "revision", "position", "is_example", "created_at", "updated_at",
                      "archived_at", "reviewed_at"}
@@ -890,7 +892,8 @@ class Store:
                 problems.append(f"{label}: missing, malformed or duplicate id.")
                 continue
             revision, position = raw.get("revision"), raw.get("position")
-            if (not isinstance(revision, int) or isinstance(revision, bool) or not 1 <= revision <= max_revision
+            if (not isinstance(revision, int) or isinstance(revision, bool)
+                    or not 1 <= revision <= _JS_MAX_SAFE_INTEGER
                     or not isinstance(position, int) or isinstance(position, bool)
                     or not min_position <= position <= max_position):
                 problems.append(f"{label}: revision/position must be whole numbers.")

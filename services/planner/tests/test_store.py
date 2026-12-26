@@ -624,6 +624,7 @@ class ExportImport(StoreTestCase):
         self.seed()
         before = self.store.export()
         valid = before["items"][0]
+        integer_problem = "Item 1: revision/position must be whole numbers."
         cases = {
             "not an object": (["not an item"], "Item 1: not an object."),
             "unknown field": ([{**valid, "x": 1}], "Item 1: unknown field(s) x."),
@@ -632,28 +633,37 @@ class ExportImport(StoreTestCase):
             "missing id": ([{k: v for k, v in valid.items() if k != "id"}],
                            "Item 1: missing, malformed or duplicate id."),
             "duplicate id": ([valid, {**valid, "title": "Copy"}], "Item 2: missing, malformed or duplicate id."),
-            "revision too large": ([{**valid, "revision": 2**53 + 1}],
-                                   "Item 1: revision/position must be whole numbers."),
-            "position too large": ([{**valid, "position": 2**53 + 1}],
-                                   "Item 1: revision/position must be whole numbers."),
-            "position too small": ([{**valid, "position": -(2**53) - 1}],
-                                   "Item 1: revision/position must be whole numbers."),
+            "revision at 2**53": ([{**valid, "revision": 2**53}], integer_problem),
+            "revision above 2**53": ([{**valid, "revision": 2**53 + 1}], integer_problem),
+            "position at 2**53": ([{**valid, "position": 2**53}], integer_problem),
+            "position above 2**53": ([{**valid, "position": 2**53 + 1}], integer_problem),
+            "position at -2**53": ([{**valid, "position": -(2**53)}], integer_problem),
+            "position below -2**53": ([{**valid, "position": -(2**53) - 1}], integer_problem),
             "created_at": ([{**valid, "created_at": "yesterday"}],
                            "Item 1: created_at/updated_at must be UTC timestamps."),
             "archived_at": ([{**valid, "archived_at": "yesterday"}],
                             "Item 1: archived_at/reviewed_at must be UTC timestamps or null."),
             "is_example": ([{**valid, "is_example": "yes"}], "Item 1: is_example must be true or false."),
         }
+        operations = (
+            ("preview", self.store.preview_import, ()),
+            ("merge", self.store.import_data, ("merge",)),
+            ("replace", self.store.import_data, ("replace", "replace")),
+        )
+        changes = self.store._conn.total_changes
         for label, (items, problem) in cases.items():
-            with self.subTest(label):
-                data = json.loads(json.dumps({**before, "items": items, "history": []}))
-                with self.assertRaises(StoreError) as caught:
-                    self.store.import_data(data, "replace", "replace")
-                self.assertEqual((caught.exception.status, caught.exception.code), (422, "invalid_import"))
-                problems = caught.exception.extra["problems"]
-                self.assertEqual(len(problems), 1, problems)
-                self.assertTrue(problems[0].startswith(problem), problems)
-        self.assertEqual(self.store.export()["items"], before["items"])
+            for mode, operation, args in operations:
+                with self.subTest(defect=label, mode=mode):
+                    data = json.loads(json.dumps({**before, "items": items, "history": []}))
+                    with self.assertRaises(StoreError) as caught:
+                        operation(data, *args)
+                    self.assertEqual((caught.exception.status, caught.exception.code), (422, "invalid_import"))
+                    problems = caught.exception.extra["problems"]
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertTrue(problems[0].startswith(problem), problems)
+        after = self.store.export()
+        self.assertEqual(after, dict(before, exported_at=after["exported_at"]))
+        self.assertEqual(self.store._conn.total_changes, changes)
         self.assertEqual(self.store.list_backups(), [])
 
     def test_each_invalid_item_reports_only_its_first_problem(self):
@@ -679,14 +689,38 @@ class ExportImport(StoreTestCase):
 
     def test_revision_and_position_bounds_are_inclusive(self):
         self.seed()
-        data = self.store.export()
-        data["history"] = []
-        data["items"] = [{**data["items"][0], "revision": 2**53, "position": 2**53},
-                         {**data["items"][1], "position": -(2**53)}]
-        self.store.import_data(data, "replace", "replace")
-        stored = {i["id"]: i for i in self.store.export()["items"]}
-        self.assertEqual(stored[data["items"][0]["id"]]["position"], 2**53)
-        self.assertEqual(stored[data["items"][1]["id"]]["position"], -(2**53))
+        original = self.store.export()
+        safe = 2**53 - 1
+        items = [dict(item, id=f"{index:016x}", revision=safe, position=position)
+                 for index, (item, position) in enumerate(zip(original["items"], (-safe, safe)), start=1)]
+        data = dict(original, items=items, history=[])
+        preview = self.store.preview_import(data)
+        self.assertEqual((preview["valid"], preview["new_ids"]), (True, 2))
+
+        status, merged, _ = self.store.import_data(data, "merge")
+        self.assertEqual((status, merged["imported"], merged["skipped"]), (200, 2, 0))
+        before = self.store.export()
+        by_id = {item["id"]: item for item in before["items"]}
+        for item in items:
+            self.assertEqual(by_id[item["id"]], dict(item, position=2 * POSITION_STEP))
+
+        # Use new ids so the maximum revision can be stored without a survivor bump.
+        replacement_items = [dict(item, id=f"{index:016x}") for index, item in enumerate(items, start=3)]
+        status, replaced, _ = self.store.import_data(dict(data, items=replacement_items), "replace", "replace")
+        self.assertEqual((status, replaced["imported"]), (200, 2))
+        replacement = self.store.export()
+        self.assertEqual(replacement["items"], replacement_items)
+
+        status, restored, _ = self.store.restore_backup(replaced["backup"], "replace")
+        self.assertEqual((status, restored["imported"]), (200, 4))
+        after = self.store.export()
+        self.assertEqual(after, dict(before, exported_at=after["exported_at"], state_version=before["state_version"] + 2))
+
+        status, _, _ = self.store.restore_backup(restored["backup"], "replace")
+        self.assertEqual(status, 200)
+        after = self.store.export()
+        self.assertEqual(after, dict(replacement, exported_at=after["exported_at"],
+                                     state_version=replacement["state_version"] + 2))
 
     def test_items_imported_without_an_example_flag_are_not_examples(self):
         self.seed()
@@ -861,7 +895,7 @@ class ExportImport(StoreTestCase):
 
     @staticmethod
     def backup_size_with_widest_counters(data):
-        max_counter = 2**63 - 1
+        max_counter = 2**53 - 1
         widest = dict(data, state_version=max_counter,
                       items=[dict(item, revision=max_counter) for item in data["items"]])
         return len(json.dumps(widest, indent=1).encode("utf-8"))
@@ -1082,6 +1116,47 @@ class ExportImport(StoreTestCase):
             undone = self.store.export()
             self.assertEqual(undone, dict(displaced, exported_at=undone["exported_at"], state_version=11,
                                           items=[dict(displaced["items"][0], revision=11)]))
+
+    def test_safety_backup_budgets_legacy_positions_after_renumbering(self):
+        empty = self.store.export()
+        first = self.create(title="First legacy item", status="next")
+        for _ in range(29):
+            self.create(title="Legacy item", status="next")
+        conn = self.store._conn
+        conn.execute("UPDATE items SET position=CASE WHEN id=? THEN ? ELSE 0 END", (first["id"], -(2**53)))
+        original = self.store.export()
+        renumbered = dict(original, items=[dict(item, position=index * POSITION_STEP)
+                                          for index, item in enumerate(original["items"], start=1)])
+        cap = self.backup_size_with_widest_counters(renumbered)
+        self.assertLess(self.backup_size_with_widest_counters(original), cap - 1)
+        changes = conn.total_changes
+
+        with patch("planning.store.MAX_BACKUP_BYTES", cap - 1), self.assertRaises(StoreError) as caught:
+            self.store.import_data(empty, "replace", "replace")
+        self.assertEqual((caught.exception.status, caught.exception.code), (500, "backup_failed"))
+        self.assertEqual(conn.total_changes, changes)
+        self.assertEqual(self.store.list_backups(), [])
+        after = self.store.export()
+        self.assertEqual(after, dict(original, exported_at=after["exported_at"]))
+
+        with patch("planning.store.MAX_BACKUP_BYTES", cap):
+            status, replaced, _ = self.store.import_data(empty, "replace", "replace")
+            self.assertEqual((status, replaced["imported"]), (200, 0))
+            path = self.store.backup_dir / replaced["backup"]
+            backup = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(backup, dict(original, exported_at=backup["exported_at"]))
+
+            status, restored, _ = self.store.restore_backup(replaced["backup"], "replace")
+            self.assertEqual((status, restored["imported"]), (200, 30))
+            after = self.store.export()
+            self.assertEqual(after, dict(renumbered, exported_at=after["exported_at"],
+                                         state_version=original["state_version"] + 2))
+
+            status, undone, _ = self.store.restore_backup(restored["backup"], "replace")
+            self.assertEqual((status, undone["imported"]), (200, 0))
+            after = self.store.export()
+            self.assertEqual(after, dict(empty, exported_at=after["exported_at"],
+                                         state_version=original["state_version"] + 3))
 
     def test_restore_budget_includes_settings_retained_from_the_workspace(self):
         original, replacement = self.near_limit_replacement()
