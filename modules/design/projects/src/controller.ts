@@ -15,6 +15,7 @@ import {
   addVersion, addView, linkSource, renameView, summarize, unlinkSource,
   type NewVersion, type ProjectContent, type ProjectSummary, type ViewKind,
 } from './content.ts';
+import { UnconfirmedSaveError } from './confirmed-write.ts';
 import { buildGalleryItems, queryGallery, type GalleryFilters, type GalleryGroup } from './gallery.ts';
 import { randomIdFactory, versionId, viewId, type IdFactory, type ProjectId, type SourceProjectId, type VersionId, type ViewId } from './ids.ts';
 import { createThumbnailLoader, LazyLoader, type Priority } from './loader.ts';
@@ -76,11 +77,13 @@ export interface ProjectsSnapshot {
   readonly edit: { readonly status: 'idle' | 'saving' | 'error'; readonly message?: string };
 }
 
-export type EditResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
+/** `unconfirmed`: it may have been saved, so nobody may say that it was not. */
+export type EditResult = { readonly ok: true } | { readonly ok: false; readonly error: string; readonly unconfirmed?: true };
 
 interface CachedContent { readonly content: ProjectContent; readonly revision: string | null; readonly seq: number }
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const failed = (error: unknown): EditResult => ({ ok: false, error: message(error), ...(error instanceof UnconfirmedSaveError ? { unconfirmed: true } : {}) });
 
 export class ProjectsController {
   readonly thumbnails: ReturnType<typeof createThumbnailLoader>;
@@ -320,7 +323,7 @@ export class ProjectsController {
         this.#content.delete(project);
         await this.#load(project);
       }
-      return { ok: false, error: message(error) };
+      return failed(error);
     } finally {
       try { this.#ports.onContentChange?.(project); } catch { /* A reader's failure must not turn a saved edit into a failed one. */ }
     }
@@ -339,7 +342,7 @@ export class ProjectsController {
       return { ok: true };
     } catch (error) {
       this.#set({ edit: { status: 'error', message: message(error) } });
-      return { ok: false, error: message(error) };
+      return failed(error);
     }
   }
 

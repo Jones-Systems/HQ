@@ -2,7 +2,7 @@ import { clonePlain } from './clone';
 import { fixtureExtensions } from './fixture-extensions';
 import type { ExtendedSocialWorkspacePort } from './extensions';
 import {
-  FEATURE_HQ_BRAND_PROJECT, FEATURE_HQ_REFERENCES, FEATURE_HQ_EDITORIAL_TIMEBOX, PortFailure,
+  FEATURE_HQ_BRAND_PROJECT, FEATURE_HQ_REQUEST_ID, FEATURE_HQ_REFERENCES, FEATURE_HQ_EDITORIAL_TIMEBOX, PortFailure,
   type Brand, type Draft, type PortError, type PortMethod, type RunRecord,
   type ToolId, type WorkspaceSnapshot,
 } from './port';
@@ -87,6 +87,8 @@ export function createFixtureWorkspace(options: FixtureOptions = {}): FixtureWor
   }));
   const runs: FixtureRun[] = seed.runs.map(r => ({ ...r, record: { ...r.record, ...(features.includes('hq-sources-v1') ? { source_ids: r.record.source_ids ?? [] } : {}) } }));
   let counter = 0x1000;
+  /** Draft ID by the `request_id` that made it. */
+  const requests = new Map<string, string>();
   const failures = new Map<PortMethod, PortError>();
   let loseSubmit: { accepted: boolean } | null = null;
   let unavailable = false;
@@ -152,18 +154,26 @@ export function createFixtureWorkspace(options: FixtureOptions = {}): FixtureWor
         content[index] = next;
         return clonePlain(next);
       }
+      const requestId = features.includes(FEATURE_HQ_REQUEST_ID) ? wire.request_id as string | undefined : undefined;
+      const made = requestId && content.find((item) => item.id === requests.get(requestId));
+      if (made) return clonePlain(made);
       const created: Draft = { id: fixtureId('d', counter++), ...fields, version: 1, updated_at: updatedAt };
       if (references) created.links = links ?? [];
       content.push(created);
+      if (requestId) requests.set(requestId, created.id);
       return clonePlain(created);
     },
 
-    async addBrand(name): Promise<Brand> {
+    async addBrand(name, requestId): Promise<Brand> {
       await enter('addBrand');
       const checked = checkBrandName(name);
       if (!checked.ok) fail(checked.error);
+      const request = requestId && features.includes(FEATURE_HQ_REQUEST_ID) ? `brand ${requestId}` : undefined;
+      const made = request && brands.find((item) => item.id === requests.get(request));
+      if (made) return clonePlain(made);
       const brand: Brand = { id: fixtureId('b', counter++), name: checked.value, ...(brandProjects ? { project_id: null } : {}) };
       brands.push(brand);
+      if (request) requests.set(request, brand.id);
       return clonePlain(brand);
     },
 

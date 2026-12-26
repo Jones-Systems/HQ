@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkState, WorkStore } from '../../core';
-import { syncIndicator, SyncIndicator, UnavailableState } from '../SyncStatus';
+import { Freshness, syncIndicator, SyncIndicator, UnavailableState } from '../SyncStatus';
 
 afterEach(cleanup);
 
@@ -39,6 +39,28 @@ describe('syncIndicator copy matches what the store does offline', () => {
   it('says changes are kept on this device when a durable copy is saving them, and paused when none is', () => {
     expect(offline('ok')?.detail).toMatch(/· changes kept on this device$/u);
     expect(offline('off')?.detail).toMatch(/· changes paused$/u);
+  });
+});
+
+describe('a time that is not today’s names its day', () => {
+  const zone = 'America/New_York';
+  const settings = { settings: { default_tz: zone } } as unknown as WorkState['confirmed'];
+  const evening = '2026-10-21T22:36:00.000Z';
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('keeps the clock alone on the day itself, in the Planner’s zone', () => {
+    // 11 PM in New York is already the next day in UTC.
+    vi.useFakeTimers({ now: new Date('2026-10-22T03:00:00.000Z') });
+    expect(syncIndicator(partial({ load: 'ready', confirmed: settings, save: { kind: 'saved', at: evening }, lastSyncedAt: evening }))?.detail).toBe('6:36 PM EDT');
+  });
+
+  it('adds the day once midnight has passed', () => {
+    vi.useFakeTimers({ now: new Date('2026-10-22T13:00:00.000Z') });
+    expect(syncIndicator(partial({ load: 'ready', confirmed: settings, save: { kind: 'saved', at: evening }, lastSyncedAt: evening }))?.detail).toBe('Oct 21, 6:36 PM EDT');
+    expect(syncIndicator(partial({ load: 'unavailable', confirmed: settings, save: { kind: 'offline' }, lastSyncedAt: evening }))?.detail)
+      .toBe('last synced Oct 21, 6:36 PM EDT · changes paused');
+    render(<Freshness state={partial({ load: 'unavailable', confirmed: settings, save: { kind: 'offline' }, lastSyncedAt: evening })} />);
+    expect(screen.getByText('Oct 21, 6:36 PM EDT')).toBeTruthy();
   });
 });
 

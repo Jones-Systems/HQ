@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ModulePort } from '@hq/contracts';
-import { navigateWithTransition, Splitter, StateView, type ReferencePort, type ReturnContext } from '@hq/ui';
-import { StatusBoard, SyncBanners, WorkToasts } from '../board';
+import { navigateWithTransition, Splitter, StateView, useToast, type ReferencePort, type ReturnContext } from '@hq/ui';
+import { KeptNotices, StatusBoard, SyncBanners, TypedNotices, WorkToasts } from '../board';
 import { DraftsPanel, QuickCapture, useCaptureShortcut } from '../capture';
 import {
   DEFAULT_SETTINGS, isLive, reviewBucketsFor, useWorkState,
@@ -23,6 +23,7 @@ import { WorkNav, type NavCounts } from './WorkNav';
 import { DetailSheet, SHEET_BREAKPOINT } from './DetailSheet';
 import { useWidth } from './useWidth';
 import { useNumberKeys } from './keys';
+import { holdUntilStored } from './leave-guard';
 import { ToolbarCapture } from './ToolbarCapture';
 import { workUndoHandler } from './undo';
 import '../theme';
@@ -69,6 +70,8 @@ const isPlanningView = (page: WorkPage): page is PlanningViewId => (PLANNING_VIE
 export function WorkDomain({ context, destination, navigate, now, pollMs, references, returnContext, workExport, presentNavigation }: WorkDomainProps) {
   const session = workSession(context.id);
   const { store, feedback, drafts, detail, ui } = session;
+  const toast = useToast();
+  useEffect(() => holdUntilStored(session, toast), [session, toast]);
   const state = useWorkState(store, pollMs === undefined ? {} : { pollMs });
   const view = useWorkUi(ui);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -241,6 +244,8 @@ export function WorkDomain({ context, destination, navigate, now, pollMs, refere
           <div className="wd-topbar-end"><BarStatus store={store} state={state} />{session.example && <ExampleMarker />}</div>
         </div>
         <DraftsPanel drafts={drafts} store={store} feedback={feedback} />
+        <TypedNotices store={store} state={state} feedback={feedback} openItemId={itemId} />
+        <KeptNotices store={store} state={state} feedback={feedback} of={(of) => of === null || of !== itemId} />
         <div ref={areaRef} className={`wd-workarea${itemId && !sheet ? ' wd-workarea--detail' : ''}`}>
           <div className="wd-page" inert={Boolean(itemId && sheet)}><ScrollArea ui={ui} pageKey={pageKey} ready={ready}>{body}</ScrollArea></div>
           {itemId && !sheet && <>

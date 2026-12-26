@@ -76,6 +76,48 @@ describe('quick capture (RV-2)', () => {
     expect(creates(env)).toHaveLength(1);
   });
 
+  /** The dialog after `first` was sent with Enter; its answer waits for `answer`. */
+  async function sending(first: string) {
+    const env = await setup();
+    const { title } = await open(env);
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => { answer = resolve; });
+    const create = env.store.create;
+    env.store.create = async (fields) => { await answered; return create(fields); };
+    fireEvent.change(title, { target: { value: first } });
+    await act(async () => { fireEvent.keyDown(title, { key: 'Enter' }); });
+    return { env, title: title as HTMLInputElement, answer };
+  }
+
+  it('gives a title that was not saved back, or reports it when the next one is already typed or the dialog is closed', async () => {
+    for (const then of ['nothing', 'the next title', 'closed'] as const) {
+      const { env, title, answer } = await sending('Label the jam jars');
+      env.faults.next('unavailable');
+      if (then === 'the next title') fireEvent.change(title, { target: { value: 'Buy more jars' } });
+      if (then === 'closed') fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await act(async () => { answer(); });
+      if (then === 'nothing') {
+        expect(title.value).toBe('Label the jam jars');
+        expect(screen.getByText('Planner unreachable')).toBeTruthy();
+      } else {
+        if (then === 'the next title') expect(title.value).toBe('Buy more jars');
+        await act(async () => { fireEvent.click(within(screen.getByRole('group', { name: 'Not saved: “Label the jam jars”' })).getByRole('button', { name: 'Keep as HQ draft' })); });
+        expect(env.drafts.getState().drafts).toMatchObject([{ fields: { title: 'Label the jam jars' } }]);
+      }
+      cleanup();
+    }
+  });
+
+  it.each([['begins like it', 'Label the jam jars today'], ['is another one', 'Buy more jars']])('keeps all of the next title, which %s, while the last capture is still being sent', async (_how, typed) => {
+    const { env, title, answer } = await sending('Label the jam jars');
+    expect(title.value).toBe('');
+    fireEvent.change(title, { target: { value: typed } });
+    await act(async () => { answer(); });
+    expect(creates(env).map((call) => call.args[0])).toMatchObject([{ title: 'Label the jam jars' }]);
+    expect(screen.getByRole('group', { name: 'Captured “Label the jam jars” to Inbox' })).toBeTruthy();
+    expect(title.value).toBe(typed);
+  });
+
   it('Add a card in a column captures into that status, still at the top', async () => {
     const env = await setup();
     render(<Host store={env.store} feedback={env.feedback} />);

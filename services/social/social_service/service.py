@@ -19,6 +19,7 @@ DATABASE_NAME = 'hq-social.sqlite3'
 RUNS_DIRECTORY = 'runs'
 FEATURE_TIMEBOX = 'hq-editorial-timebox-v1'
 FEATURE_REFERENCES = 'hq-references-v1'
+FEATURE_REQUEST_ID = 'hq-request-id-v1'
 
 
 class SocialService:
@@ -57,7 +58,7 @@ class SocialService:
 
     @property
     def features(self) -> list[str]:
-        return ([FEATURE_TIMEBOX] if self.timezones else []) + [FEATURE_REFERENCES, BRAND_PROJECT, SOURCES] + ([PUBLISHING] if self.extensions.publishing == 'simulator' else [])
+        return ([FEATURE_TIMEBOX] if self.timezones else []) + [FEATURE_REFERENCES, BRAND_PROJECT, SOURCES, FEATURE_REQUEST_ID] + ([PUBLISHING] if self.extensions.publishing == 'simulator' else [])
 
     # ------------------------------------------------------------------ routes
 
@@ -79,7 +80,7 @@ class SocialService:
 
     def add_brand(self, data: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         name = validation.check_brand(data)
-        return 201, self.store.add_brand(self._new_id(), name)
+        return 201, self.store.add_brand(self._new_id(), name, validation.check_request_id(data))
 
     def sample(self, tool: str) -> tuple[int, dict[str, Any]]:
         return 200, tools.sample(validation.check_tool(tool))

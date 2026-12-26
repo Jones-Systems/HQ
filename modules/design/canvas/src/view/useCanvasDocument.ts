@@ -32,6 +32,8 @@ interface Draft {
 interface Queue {
   tail: Promise<void>;
   draft?: Draft;
+  /** The texts whose save was not confirmed since the last one that was. Any of them may be what is stored. */
+  readonly unconfirmed: Set<string>;
 }
 
 // A section can unmount and immediately reopen. Its last write must finish before the new editor reads its base.
@@ -41,7 +43,7 @@ function documentQueue(storage: CanvasStoragePort, canvas: CanvasId): Queue {
   let documents = queues.get(storage);
   if (!documents) { documents = new Map(); queues.set(storage, documents); }
   let queue = documents.get(canvas);
-  if (!queue) { queue = { tail: Promise.resolve() }; documents.set(canvas, queue); }
+  if (!queue) { queue = { tail: Promise.resolve(), unconfirmed: new Set() }; documents.set(canvas, queue); }
   return queue;
 }
 
@@ -72,16 +74,23 @@ function createEditor(storage: CanvasStoragePort, queue: Queue, opened: CanvasAr
     void enqueue(queue, async () => {
       let status: SaveStatus;
       try {
-        const result = await saveArrangement(storage, record, base);
+        let result = await saveArrangement(storage, record, base);
+        // Our own earlier save landed without a reply. It is the base of these changes, not someone else's work.
+        if (result.status === 'conflict' && result.currentText !== null && queue.unconfirmed.has(result.currentText)) {
+          result = await saveArrangement(storage, record, result.currentText);
+        }
         if (result.status === 'conflict') status = { kind: 'conflict' };
         else {
           base = result.baseText;
+          queue.unconfirmed.clear();
           status = { kind: 'saved' };
         }
       } catch (error) {
-        status = error instanceof Error && error.name === 'CanvasWriteConflictError'
-          ? { kind: 'conflict' }
-          : { kind: 'error', stage: 'save', message: error instanceof Error ? error.message : 'Could not save the canvas' };
+        if (error instanceof Error && error.name === 'CanvasWriteConflictError') status = { kind: 'conflict' };
+        else {
+          queue.unconfirmed.add(encodeArrangement(record));
+          status = { kind: 'error', stage: 'save', message: error instanceof Error ? error.message : 'Could not save the canvas' };
+        }
       }
       if (status.kind === 'saved') delete queue.draft;
       else queue.draft = { arrangement: record, base, status };
@@ -126,11 +135,12 @@ export function useCanvasDocument(storage: CanvasStoragePort, canvas: CanvasId, 
       const recover = draft && encodeArrangement(draft.arrangement) !== stored ? draft : null;
       const arrangement = recover?.arrangement ?? (result.status === 'loaded' ? result.arrangement : emptyArrangement(canvas, project));
       if (!recover) delete queue.draft;
-      editor.current = createEditor(storage, queue, arrangement, recover ? recover.base : stored, setStatus);
+      const base = recover && !(stored !== null && queue.unconfirmed.has(stored)) ? recover.base : stored;
+      editor.current = createEditor(storage, queue, arrangement, base, setStatus);
       dispatch({ type: 'load', arrangement });
       if (initialSession.current) dispatch({ type: 'restore-session', session: initialSession.current });
       else dispatch({ type: 'fit', target: 'all' });
-      setStatus(recover && recover.base !== stored ? { kind: 'conflict' } : recover?.status ?? { kind: 'saved' });
+      setStatus(recover && base !== stored ? { kind: 'conflict' } : recover?.status ?? { kind: 'saved' });
     }, (error: unknown) => {
       if (current) setStatus({ kind: 'error', stage: 'load', message: error instanceof Error ? error.message : 'Could not load the canvas' });
     });

@@ -5,7 +5,7 @@ import { createDraftStore, DraftsPanel, QuickCapture, useCaptureShortcut, type D
 import { CardDetail, createDetailState, type DetailState } from '../../detail';
 import type { Feedback } from '../feedback';
 import { StatusBoard } from '../StatusBoard';
-import { SyncBanners } from '../SyncStatus';
+import { KeptNotices, SyncBanners, TypedNotices } from '../SyncStatus';
 import { useUndoShortcut, WorkToasts } from '../WorkToasts';
 import { fixedNow } from './fixtures';
 
@@ -32,6 +32,8 @@ export function Host({ store, feedback, drafts = createDraftStore(), detail = cr
     <div ref={root} data-testid="work-root">
       <SyncBanners store={store} state={state} />
       <DraftsPanel drafts={drafts} store={store} feedback={feedback} />
+      <TypedNotices store={store} state={state} feedback={feedback} openItemId={open} />
+      <KeptNotices store={store} state={state} feedback={feedback} of={(of) => of === null || of !== open} />
       <StatusBoard store={store} state={state} feedback={feedback} now={fixedNow} selectedId={open} onOpenItem={setOpen} onCapture={setCapture} />
       {open && <CardDetail store={store} state={state} feedback={feedback} itemId={open} onClose={() => setOpen(null)} now={fixedNow} detail={detail} />}
       <QuickCapture open={capture !== null} initialStatus={capture ?? 'inbox'} onClose={() => setCapture(null)} store={store} state={state} feedback={feedback} drafts={drafts} now={fixedNow} />

@@ -6,6 +6,8 @@ export * from './port';
 export * from './validation';
 export * from './planning';
 export * from './store';
+export { sameValue, writableValue, type Values } from './values';
+export { shownText, TEXT_FIELDS, textValue, type TextField, type TypedText } from './typed';
 export {
   DURABLE_SCHEMA, durableDrafts, registerWorkDurability, resetWorkDurability,
   type DurableDrafts, type DurableStatus, type DurableUnconfirmed, type WorkPersistence,

@@ -124,7 +124,7 @@ function SeoForm({ fields, update, error }: FormProps<'seo-studio'>) {
       <ImportSlot id={id('config')} label="Site configuration" values={one(fields.config)} onAdd={(config) => update({ config })} onRemove={() => update({ config: null })} error={error('config')} />
       <ImportSlot
         id={id('packets')} label="Article packets" multiple hint="One packet per file, or a list of packets."
-        values={fields.packets} onAdd={(packet) => update({ packets: [...fields.packets, packet] })}
+        values={fields.packets} onAdd={(...packets) => update({ packets: [...fields.packets, ...packets] })}
         onRemove={(index) => update({ packets: fields.packets.filter((_, at) => at !== index) })} error={error('packets')}
         facts={(value) => [`${Array.isArray(value) ? value.length : 1} packets`]}
       />

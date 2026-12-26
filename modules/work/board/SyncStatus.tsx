@@ -1,9 +1,12 @@
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react';
 import { Button, InlineNotice, StateView, StatusChip, StatusIndicator, type StatusTone } from '@hq/ui';
 import {
-  DURABLE_SCOPE_NOTE, formatClock, STATUS_LABEL, UNCONFIRMED_SCOPE_NOTE,
-  type UnconfirmedWrite, type WorkState, type WorkStore, type WriteOp,
+  awaitsSend, changedElsewhere, DURABLE_SCOPE_NOTE, formatMoment, STATUS_LABEL, UNCONFIRMED_SCOPE_NOTE,
+  type Item, type PatchField, type QueuedWrite, type UnconfirmedWrite, type WorkState, type WorkStore, type WriteOp,
 } from '../core';
+import { fieldWords } from '../detail/edits';
+import { failureMessage, reportWrite } from './actions';
+import type { Feedback } from './feedback';
 import { useRetry } from './useRetry';
 import './feedback.css';
 
@@ -19,6 +22,8 @@ import './feedback.css';
 export const OFFLINE_BANNER = 'Planner service unreachable · changes paused';
 export const POSSIBLY_SAVED_NOTE = 'A similar item appeared since. It may be this change, but that is not proof either way.';
 export const APPLY_LABEL = 'Apply: save it now';
+export const QUEUE_CONFLICT = 'Changed in the Planner while offline';
+export const KEPT_TITLE = 'Not confirmed before HQ closed';
 
 const UNCONFIRMED_SCOPE: Record<WorkState['durable'], string> = {
   ok: DURABLE_SCOPE_NOTE,
@@ -47,9 +52,10 @@ function zoneOf(state: WorkState): string | undefined {
   return state.confirmed?.settings.default_tz;
 }
 
-export function describeWrite(write: WriteOp, state: WorkState): string {
+/** `known`: the item as last seen, to name one the Planner no longer has. */
+export function describeWrite(write: WriteOp, state: WorkState, known?: Pick<Item, 'title'>): string {
   const title = (id: string) => {
-    const item = state.items.find((candidate) => candidate.id === id);
+    const item = state.items.find((candidate) => candidate.id === id) ?? known;
     return item ? `“${item.title}”` : 'an item';
   };
   switch (write.op) {
@@ -80,7 +86,7 @@ export interface SyncIndicatorModel {
  * judged from the store's own save state, and with no snapshot yet the page's full-page state speaks instead.
  */
 export function syncIndicator(state: WorkState, zone: string | undefined = zoneOf(state)): SyncIndicatorModel | null {
-  const synced = state.lastSyncedAt ? formatClock(state.lastSyncedAt, zone) : null;
+  const synced = state.lastSyncedAt ? formatMoment(state.lastSyncedAt, zone) : null;
   const { save } = state;
   if (save.kind === 'offline' || (state.load === 'unavailable' && state.confirmed !== null)) {
     // With no snapshot the page's own state carries the one Try again, so the bar only says what is true.
@@ -100,7 +106,7 @@ export function syncIndicator(state: WorkState, zone: string | undefined = zoneO
     case 'queued': return { tone: 'warning', label: `${save.count} queued`,
       detail: state.durable === 'ok' ? 'kept on this device' : 'waiting for the Planner' };
     case 'saving': return { tone: 'neutral', label: 'Saving…', busy: true };
-    case 'saved': return { tone: 'success', label: 'Saved', detail: formatClock(save.at, zone) };
+    case 'saved': return { tone: 'success', label: 'Saved', detail: formatMoment(save.at, zone) };
     default: return null;
   }
 }
@@ -179,8 +185,121 @@ function UnconfirmedRow({ entry, store, state }: { entry: UnconfirmedWrite; stor
   );
 }
 
+/** Queued writes that wait for the user: the Planner changed what they touch, or refused them. */
+export const stuckWrites = (state: WorkState): QueuedWrite[] => state.queued.filter((entry) => entry.state === 'conflict' || entry.state === 'rejected');
+
+/** A field's queued value as text the user can read and copy, one list entry per line. */
+function plainValue(value: unknown): string {
+  if (!Array.isArray(value)) return String(value ?? 'Not set');
+  return value.map((entry: Record<string, unknown>) => ['text', 'label', 'url', 'kind', 'value', 'time', 'end_time', 'note']
+    .map((key) => entry[key]).filter(Boolean).join(' · ')).join('\n');
+}
+
+/** What the user entered for a field, to read and copy. */
+function YourValue({ field, value }: { field: PatchField; value: unknown }) {
+  return (
+    <label className="work-field">
+      <span className="work-field-label">Your {fieldWords([field])}</span>
+      <textarea className="work-input" readOnly rows={3} value={plainValue(value)} />
+    </label>
+  );
+}
+
 /**
- * Problems with writes, in context: the held queue and the unconfirmed list, each a compact InlineNotice that keeps
+ * Typed text that needs a choice while its card cannot ask: the field changed elsewhere and the card is not open, or
+ * the Planner no longer has the card.
+ */
+export function TypedNotices({ store, state, feedback, openItemId }: { store: WorkStore; state: WorkState; feedback: Feedback; openItemId: string | null }) {
+  const typed = useSyncExternalStore(store.typed.subscribe, store.typed.list, store.typed.list);
+  const waiting = typed.flatMap((entry) => {
+    const gone = state.confirmed !== null && !state.confirmed.items.some((item) => item.id === entry.itemId);
+    return gone || (entry.itemId !== openItemId && changedElsewhere(state, entry)) ? [{ ...entry, gone }] : [];
+  });
+  if (!waiting.length) return null;
+  return (
+    <div className="work-sync">
+      {waiting.map(({ itemId, field, text, gone }) => {
+        const discard = () => store.discardText(itemId, field);
+        const keep = async () => {
+          const outcome = await store.keepText(itemId, field);
+          if (outcome) reportWrite(feedback, outcome, `Kept your ${fieldWords([field])}`);
+        };
+        return (
+          <InlineNotice
+            key={`${itemId} ${field}`} tone="warning" live="polite"
+            title={gone ? failureMessage({ kind: 'not_found' })! : 'Changed elsewhere'}
+            actions={gone ? [{ label: 'Discard', onAction: discard }] : [{ label: 'Keep mine', onAction: () => void keep() }, { label: 'Use theirs', onAction: discard }]}
+          >
+            {describeWrite({ op: 'patch', id: itemId, revision: 0, patch: {} }, state)}
+            <YourValue field={field} value={text} />
+          </InlineNotice>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * What HQ found on this device when it opened: nobody can tell whether it was sent, or whether another window is still
+ * at it. Send compares it with the Planner and sends it; Discard drops it. `of`: the items this place speaks for.
+ */
+export function KeptNotices({ store, state, feedback, of }: { store: WorkStore; state: WorkState; feedback: Feedback; of(itemId: string | null): boolean }) {
+  const typed = useSyncExternalStore(store.typed.subscribe, store.typed.list, store.typed.list);
+  const texts = typed.filter((entry) => of(entry.itemId) && awaitsSend(state, entry));
+  const writes = state.queued.filter(({ state: at, write }) => at === 'kept' && of('id' in write ? write.id : null));
+  const count = texts.length + writes.length;
+  if (!count) return null;
+  return (
+    <div className="work-sync">
+      {count > 1 && (
+        <InlineNotice
+          tone="warning" variant="bar" live="polite" title={`${count} changes not confirmed before HQ closed`}
+          actions={[{ label: 'Send all', onAction: () => void store.sendKept(of) }]}
+        >
+          HQ sends them only when you say so.
+        </InlineNotice>
+      )}
+      {writes.map((entry) => <QueuedNotice key={entry.queueId} entry={entry} store={store} state={state} live="polite" />)}
+      {texts.map(({ itemId, field, text }) => (
+        <InlineNotice
+          key={`${itemId} ${field}`} tone="warning" live="polite" title={KEPT_TITLE}
+          actions={[
+            { label: 'Send', onAction: () => void store.sendKeptText(itemId, field).then((outcome) => { if (outcome) reportWrite(feedback, outcome, `Saved ${fieldWords([field])}`); }) },
+            { label: 'Discard', onAction: () => store.discardText(itemId, field) },
+          ]}
+        >
+          {describeWrite({ op: 'patch', id: itemId, revision: 0, patch: {} }, state)}
+          <YourValue field={field} value={text} />
+        </InlineNotice>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One queued write that waits for the user, with what it holds. Keep mine or Send compares it with the Planner and sends
+ * it; Discard drops it. It stays on this device until one of them is chosen.
+ */
+export function QueuedNotice({ entry, store, state, live }: { entry: QueuedWrite; store: WorkStore; state: WorkState; live: 'assertive' | 'polite' }) {
+  const { write } = entry;
+  const send = { conflict: 'Keep mine', kept: 'Send' }[entry.state as string];
+  return (
+    <InlineNotice
+      tone="warning" live={live}
+      title={entry.state === 'conflict' ? QUEUE_CONFLICT : entry.state === 'kept' ? KEPT_TITLE : (entry.error && failureMessage(entry.error)) ?? 'The Planner rejected this change.'}
+      actions={[
+        ...(send ? [{ label: send, onAction: () => void store.resolveQueued(entry.queueId, 'keep_mine') }] : []),
+        { label: 'Discard', onAction: () => store.discardQueued(entry.queueId) },
+      ]}
+    >
+      {describeWrite(write, state, 'title' in entry.base ? entry.base : undefined)}
+      {write.op === 'patch' && (Object.keys(write.patch) as PatchField[]).map((field) => <YourValue key={field} field={field} value={write.patch[field]} />)}
+    </InlineNotice>
+  );
+}
+
+/**
+ * Problems with writes, in context: queued writes that need a choice, the held queue and the unconfirmed list, each a compact InlineNotice that keeps
  * the board readable below it. The offline notice shows here only when no Work top bar already says so.
  */
 export function SyncBanners({ store, state }: { store: WorkStore; state: WorkState }) {
@@ -189,8 +308,12 @@ export function SyncBanners({ store, state }: { store: WorkStore; state: WorkSta
   const check = useRetry(() => store.reconcile());
   // Before any snapshot the page's own unavailable view says this; the notice is for a stale, shown board.
   const offline = state.confirmed !== null && (state.save.kind === 'offline' || state.load === 'unavailable');
-  const synced = state.lastSyncedAt ? formatClock(state.lastSyncedAt, zoneOf(state)) : null;
-  if (!(offline && !inBar) && !state.held && state.unconfirmed.length === 0) return null;
+  const synced = state.lastSyncedAt ? formatMoment(state.lastSyncedAt, zoneOf(state)) : null;
+  const stuck = stuckWrites(state);
+  // Said for as long as it is true: a restart would lose these.
+  const typed = useSyncExternalStore(store.typed.subscribe, store.typed.list, store.typed.list);
+  const notKept = state.durable === 'failed' && state.queued.length + state.unconfirmed.length + typed.length > 0;
+  if (!(offline && !inBar) && !notKept && !state.held && state.unconfirmed.length === 0 && stuck.length === 0) return null;
   return (
     <div className="work-sync">
       {offline && !inBar && (
@@ -203,6 +326,11 @@ export function SyncBanners({ store, state }: { store: WorkStore; state: WorkSta
             : `${OFFLINE_BANNER}. What you see may be out of date.`}
         </InlineNotice>
       )}
+      {notKept && (
+        <InlineNotice tone="danger" variant="bar" live="assertive" title="Not kept on this device">
+          HQ could not save your latest changes on this device. Keep HQ open until the Planner has them, or copy them first.
+        </InlineNotice>
+      )}
       {state.held && (
         <InlineNotice
           tone="danger" variant="bar" title="Queue held"
@@ -211,6 +339,7 @@ export function SyncBanners({ store, state }: { store: WorkStore; state: WorkSta
           {`${state.held.reason} Nothing more is checked or sent until you stop tracking it.`}
         </InlineNotice>
       )}
+      {stuck.map((entry) => <QueuedNotice key={entry.queueId} entry={entry} store={store} state={state} live="polite" />)}
       {state.unconfirmed.length > 0 && (
         <section className="work-unconfirmed" aria-label="Unconfirmed changes">
           <InlineNotice
@@ -234,5 +363,5 @@ export function Freshness({ state }: { state: WorkState }) {
   if (state.load === 'unavailable' && !state.confirmed) return <StatusChip tone="unavailable" label="Not connected" />;
   if (!state.lastSyncedAt) return <StatusChip tone="unknown" label="Not synced yet" />;
   const offline = state.save.kind === 'offline';
-  return <StatusChip tone={offline ? 'warning' : 'success'} label={offline ? 'Stale' : 'Synced'} detail={formatClock(state.lastSyncedAt, zoneOf(state))} />;
+  return <StatusChip tone={offline ? 'warning' : 'success'} label={offline ? 'Stale' : 'Synced'} detail={formatMoment(state.lastSyncedAt, zoneOf(state))} />;
 }

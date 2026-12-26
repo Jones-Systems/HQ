@@ -1,12 +1,14 @@
 import { parseReference } from '@hq/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SOCIAL_SERVICE_ROUTES, WORK_SERVICE_ROUTES } from '@hq/contracts/services';
 import { allowedSender, CHANNELS, createServices, encodeSocial, encodeWork, LIMITS, sendHttp, SOCIAL_PATHS, WORK_METHODS, type Transport } from './services';
 import { endpoint, openServiceConfig, type ServiceConfig } from './service-config';
+import { createWorkExport } from './work-export';
+import { createWorkLocal } from './work-local';
 
 const dirs: string[] = [];
 afterEach(async () => { vi.useRealTimers(); await Promise.all(dirs.splice(0).map(d => rm(d, { recursive: true, force: true }))); });
@@ -136,9 +138,86 @@ it('endpoint policy and persisted status expose neither origin nor URL', async (
   const root = await mkdtemp(join(await realpath(tmpdir()), 'hq-service-config-')); dirs.push(root);
   const cfg = await openServiceConfig(root); expect(cfg.status('social')).toEqual({ configured: false, policy: 'ok', transport: null });
   await cfg.set({ domain: 'social', baseUrl: 'https://example.test' });
-  expect((await openServiceConfig(root)).status('social')).toEqual({ configured: true, policy: 'ok', transport: 'https' });
-  expect(Object.keys(cfg.status('social')).sort()).toEqual(['configured', 'policy', 'transport']);
-  await cfg.set({ domain: 'social', baseUrl: 'http://example.test' }); expect(cfg.get('social')).toBeNull(); expect(cfg.status('social').policy).toBe('rejected');
+  expect((await openServiceConfig(root)).status('social')).toEqual({ configured: true, policy: 'ok', transport: 'https', binding: expect.any(String) });
+  // Updated deliberately: `binding` names the address in use without saying what it is, and a refused address no longer ends the one in use.
+  expect(Object.keys(cfg.status('social')).sort()).toEqual(['binding', 'configured', 'policy', 'transport']);
+  expect(await cfg.set({ domain: 'social', baseUrl: 'http://example.test' })).toEqual({ configured: false, policy: 'rejected', transport: null }); expect(cfg.get('social')?.origin).toBe('https://example.test');
+});
+describe('changing a service address while HQ runs', () => {
+  const A = 'https://a.example.test', B = 'https://b.example.test';
+  async function started(saved?: Record<string, string>) {
+    const root = await mkdtemp(join(await realpath(tmpdir()), 'hq-service-config-')); dirs.push(root);
+    if (saved) await writeFile(join(root, 'service-config.json'), JSON.stringify(saved));
+    return { root, config: await openServiceConfig(root) };
+  }
+  const reached = (transport: ReturnType<typeof vi.fn<Transport>>) => transport.mock.calls.map(([url]) => url.origin);
+
+  it('sends a change made for one address, and its retry, to that address only', async () => {
+    const { root, config: cfg } = await started({ work: A, social: A });
+    const transport = vi.fn<Transport>(async (_url, call) => call.path === '/api/workspace' ? ok({ csrf: 'token' }) : { ok: false, kind: 'unknown' });
+    const services = createServices(cfg, transport);
+    const exported = vi.fn(async () => ({ ok: false as const, kind: 'unavailable' as const }));
+    const local = createWorkLocal({ root, endpoint: () => cfg.get('work') });
+    const opened = await local.call('load', {}) as { value: { binding: string } };
+    const change = ['patch', { requestId: 'request-1234', id: 'item123', revision: 1, patch: { notes: 'for A only' } }] as const;
+    const draft = ['saveContent', { title: 'for A only', body: '', brand_id: 'brand123', channel: 'x', planned_date: '', archived: 0 }] as const;
+    await services.work(...change); await services.social(...draft);
+    for (const domain of ['work', 'social'] as const) await cfg.set({ domain, baseUrl: B });
+    await services.work(...change); await services.social(...draft);
+    await createWorkExport(cfg, vi.fn(), exported)({ format: 'json' });
+    expect(transport.mock.calls.length).toBeGreaterThan(4);
+    expect(new Set(reached(transport))).toEqual(new Set([A]));
+    expect(exported).toHaveBeenCalledWith(new URL('/api/export', A));
+    // What was typed for A is still saved with A, not refused and not moved to B.
+    expect(await local.call('save', { binding: opened.value.binding, expectedRevision: 0, value: { note: 'for A only' } })).toEqual({ ok: true, value: { revision: 1 } });
+    // The new address is the one in use after HQ was closed and opened again, with nothing of A in its file.
+    const next = await openServiceConfig(root);
+    expect([next.get('work')?.origin, next.get('social')?.origin]).toEqual([B, B]);
+    expect(await createWorkLocal({ root, endpoint: () => next.get('work') }).call('load', {})).toMatchObject({ ok: true, value: { revision: 0, value: null } });
+  });
+
+  it('says that a saved address waits for the next start, until the one in use is saved again', async () => {
+    const { config: cfg } = await started({ work: A });
+    expect(cfg.status('work').restart).toBeUndefined();
+    expect(await cfg.set({ domain: 'work', baseUrl: 'http://127.0.0.1:9000' })).toMatchObject({ configured: true, policy: 'ok', restart: true });
+    // Transport and everything else describe the address in use.
+    expect(cfg.status('work')).toMatchObject({ configured: true, transport: 'https', restart: true });
+    await cfg.set({ domain: 'work', baseUrl: A });
+    expect(cfg.status('work').restart).toBeUndefined();
+  });
+
+  it('uses the first address at once, because nothing was made for another one', async () => {
+    const { config: cfg } = await started();
+    expect(await cfg.set({ domain: 'social', baseUrl: A })).toMatchObject({ configured: true, policy: 'ok' });
+    expect(cfg.get('social')?.origin).toBe(A); expect(cfg.status('social').restart).toBeUndefined();
+    await cfg.set({ domain: 'social', baseUrl: B });
+    expect(cfg.get('social')?.origin).toBe(A);
+  });
+
+  it('changes nothing when an address is refused or cannot be saved', async () => {
+    const { root, config: cfg } = await started({ work: A });
+    expect(await cfg.set({ domain: 'work', baseUrl: 'http://example.test' })).toMatchObject({ configured: false, policy: 'rejected' });
+    await mkdir(join(root, 'service-config.json.tmp'));
+    expect(await cfg.set({ domain: 'work', baseUrl: B })).toMatchObject({ configured: false, policy: 'rejected' });
+    expect(cfg.get('work')?.origin).toBe(A);
+    expect(cfg.status('work')).toMatchObject({ configured: true, policy: 'ok' }); expect(cfg.status('work').restart).toBeUndefined();
+    expect((await openServiceConfig(root)).get('work')?.origin).toBe(A);
+  });
+
+  it('refuses a request stamped for another address without sending it', async () => {
+    const { config: cfg } = await started({ work: A, social: A }); const other = (await started({ work: B, social: B })).config;
+    const transport = vi.fn<Transport>().mockResolvedValue(ok({ csrf: 'token' })); const services = createServices(cfg, transport);
+    const exported = vi.fn(async () => ({ ok: false as const, kind: 'unavailable' as const }));
+    for (const binding of [other.status('work').binding, other.status('social').binding, cfg.status('social').binding, 7, null]) {
+      expect(await services.work('state', {}, binding)).toEqual(unavailable);
+      expect(await createWorkExport(cfg, vi.fn(), exported)({ format: 'json' }, binding)).toEqual(unavailable);
+    }
+    expect(await services.social('workspace', {}, other.status('social').binding)).toEqual(unavailable);
+    expect(transport).not.toHaveBeenCalled(); expect(exported).not.toHaveBeenCalled();
+    expect(await services.work('state', {}, cfg.status('work').binding)).toMatchObject({ ok: true });
+    expect(await services.social('workspace', {}, cfg.status('social').binding)).toMatchObject({ ok: true });
+    expect(JSON.stringify([cfg.status('work'), cfg.status('social')])).not.toContain('example');
+  });
 });
 it('same-realm convention is not hard isolation: sender must be current main frame at exact app origin', () => {
   const frame = { url: 'file:///app/dist/index.html' }, contents = { mainFrame: frame };
@@ -194,12 +273,14 @@ describe('actual loopback HTTP transport', () => {
     };
     const respondWith = (payload: string) => server((_req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(payload); });
 
-    it('only the Social workspace snapshot has the larger cap, and the named limit is 16 MiB', () => {
+    it('only the Social workspace and Work board snapshots have the larger cap, and the named limit is 16 MiB', () => {
       expect(LIMITS.socialWorkspace).toBe(16_777_216);
+      expect(LIMITS.workState).toBe(16_777_216);
       expect(LIMITS.response).toBe(2_000_000);
       expect(encodeSocial('workspace', {})!.maxResponse).toBe(LIMITS.socialWorkspace);
       for (const [route, params] of [['sample', { tool: 'x-studio' }], ['run', { id: 'run123' }], ...socialMutations] as const) expect(encodeSocial(route, params)!.maxResponse).toBeUndefined();
-      for (const [route, params] of [['state', {}], ['item', { id: 'item123' }], ['create', original.params]] as const) expect(encodeWork(route, params)!.maxResponse).toBeUndefined();
+      expect(encodeWork('state', {})!.maxResponse).toBe(LIMITS.workState);
+      for (const [route, params] of [['version', {}], ['item', { id: 'item123' }], ['create', original.params]] as const) expect(encodeWork(route, params)!.maxResponse).toBeUndefined();
     });
 
     it('Social workspace accepts a response just over the default cap, up to 16 MiB, and fails one byte beyond it', async () => {
@@ -225,6 +306,17 @@ describe('actual loopback HTTP transport', () => {
         expect(result).toMatchObject({ ok: true, status: 200, body: { content: expect.any(Array) } });
         expect(JSON.stringify(result)).not.toContain('token-one');
         expect((result as { body: { content: unknown[] } }).body.content).toHaveLength(50);
+      } finally { await srv.close(); }
+    });
+
+    it('a large Planner board still opens: the Work snapshot has the same larger cap', async () => {
+      const items = Array.from({ length: 2_500 }, (_, n) => ({ id: `item${n}`, title: `Synthetic item ${n}`, notes: 'n'.repeat(800) }));
+      const payload = JSON.stringify({ items, settings: {}, state_version: 1 });
+      expect(Buffer.byteLength(payload)).toBeGreaterThan(LIMITS.response);
+      const srv = await respondWith(payload);
+      try {
+        const result = await createServices({ ...config, get: () => srv.url }).work('state', {});
+        expect(result).toMatchObject({ ok: true, status: 200, body: { items: expect.any(Array) } });
       } finally { await srv.close(); }
     });
 
@@ -278,12 +370,12 @@ describe('actual loopback HTTP transport', () => {
       } finally { await srv.close(); }
     });
 
-    it('Work keeps the 2,000,000-byte cap on reads and writes', async () => {
+    it('Work keeps the 2,000,000-byte cap on every other read and on writes', async () => {
       for (const [bytes, expected] of [[LIMITS.response, 'ok'], [LIMITS.response + 1, 'lost']] as const) {
         const srv = await respondWith(jsonOf(bytes));
         try {
           const svc = createServices({ ...config, get: () => srv.url });
-          const read = await svc.work('state', {}), write = await svc.work('create', original.params);
+          const read = await svc.work('item', { id: 'item123' }), write = await svc.work('create', original.params);
           if (expected === 'ok') { expect(read).toMatchObject({ ok: true, status: 200 }); expect(write).toMatchObject({ ok: true, status: 200 }); }
           else { expect(read).toEqual(unavailable); expect(write).toEqual({ ok: false, kind: 'unknown' }); }
         } finally { await srv.close(); }
@@ -349,6 +441,16 @@ describe('Social draft reference transport', () => {
       const encoded = encodeSocial('saveContent', params)!;
       expect(encoded).toMatchObject({ method: 'POST', path: '/api/content', loss: 'unknown' });
       expect(JSON.parse(encoded.body!)).toEqual(params);
+    }
+  });
+
+  it('passes a request ID with a new draft or brand only', () => {
+    const request_id = 'a'.repeat(32);
+    expect(JSON.parse(encodeSocial('addBrand', { name: 'Example', request_id })!.body!)).toEqual({ name: 'Example', request_id });
+    for (const wrong of ['', null, 'A'.repeat(32), 'a'.repeat(33)]) expect(encodeSocial('addBrand', { name: 'Example', request_id: wrong })).toBeNull();
+    expect(JSON.parse(encodeSocial('saveContent', { ...draft, request_id })!.body!)).toEqual({ ...draft, request_id });
+    for (const wrong of [{ request_id: '' }, { request_id: null }, { request_id: 'A'.repeat(32) }, { request_id: 'a'.repeat(33) }, { request_id, id: 'draft12', version: 1 }]) {
+      expect(encodeSocial('saveContent', { ...draft, ...wrong })).toBeNull();
     }
   });
 

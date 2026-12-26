@@ -58,7 +58,9 @@ export function displayedInterval(entry: PlanningDate, zone: string) {
   const { start, end } = interval;
   const a = zonedParts(start, zone);
   const b = zonedParts(end, zone);
-  return { day: a.day, start: a.minute, endDay: b.day, end: b.minute, elapsed: (end - start) / 60000 };
+  const elapsed = (end - start) / 60000;
+  // Clocks that go back during the block can end it at or before its own start. Its real length keeps it on the grid.
+  return { day: a.day, start: a.minute, endDay: b.day, end: a.day === b.day && b.minute <= a.minute ? a.minute + elapsed : b.minute, elapsed };
 }
 
 /** Resolve the displayed wall time before converting back to the stored zone; gaps and source-midnight crossings are refused. */

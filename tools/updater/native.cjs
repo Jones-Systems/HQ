@@ -128,6 +128,15 @@ function createNativeAdapter({ fs: io = fs, execFile = promisify(cp.execFile), s
     const observerPid = pending.child?.pid;
     return { ...await pending, observerPid };
   }
+  /** Runs a command that comes with Apple's developer tools. Without them its launcher still starts and exits with an error, which says nothing about the bundle. */
+  async function executeDeveloperTool(tool, file, args) {
+    try { return await execute(file, args); } catch (cause) {
+      if (typeof cause.code === 'number') {
+        try { await execute('/usr/bin/xcrun', ['--find', tool]); } catch { throw new UpdateError('unverified', `Apple's ${tool} tool is unavailable.`, { cause }); }
+      }
+      throw cause;
+    }
+  }
   async function observeNative(args) {
     try { return await execute(INVENTORY_PATH, args); } catch (cause) {
       const diagnostic = inventoryFailure(cause);
@@ -181,10 +190,10 @@ function createNativeAdapter({ fs: io = fs, execFile = promisify(cp.execFile), s
     const receipt = await readBuildReceipt(bundlePath, { fs: io, synthetic });
     ensure(canonical(receipt) === canonical(expected), 'Bundle receipt differs from the accepted build.', 'integrity');
     const pkg = await readJson(path.join(bundlePath, 'Contents/Resources/app/package.json'), { fs: io });
-    ensure(pkg.name === (synthetic ? 'hq-updater-test' : 'hq') && pkg.productName === receipt.appName, 'Package application identity differs.', 'integrity');
+    ensure(pkg?.name === (synthetic ? 'hq-updater-test' : 'hq') && pkg.productName === receipt.appName, 'Package application identity differs.', 'integrity');
     const plist = async key => String((await execute('/usr/libexec/PlistBuddy', ['-c', `Print :${key}`, path.join(bundlePath, 'Contents/Info.plist')])).stdout).trim();
     ensure(await plist('CFBundleIdentifier') === receipt.bundleId && await plist('CFBundleExecutable') === receipt.appName && await plist('CFBundleName') === receipt.appName, 'Native application identity differs.', 'integrity');
-    const arch = String((await execute('/usr/bin/lipo', ['-archs', runtimePath(bundlePath, receipt)])).stdout).trim();
+    const arch = String((await executeDeveloperTool('lipo', '/usr/bin/lipo', ['-archs', runtimePath(bundlePath, receipt)])).stdout).trim();
     ensure(arch === (receipt.architecture === 'x64' ? 'x86_64' : 'arm64'), 'Bundle architecture differs.', 'integrity');
     await execute('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundlePath]);
     const signature = await execute('/usr/bin/codesign', ['--display', '--verbose=4', bundlePath]);
@@ -195,7 +204,7 @@ function createNativeAdapter({ fs: io = fs, execFile = promisify(cp.execFile), s
         await execute('/usr/bin/codesign', ['--verify', '--deep', '--strict', '-R', `=${requirement(receipt.bundleId)}`, bundlePath]);
         const designated = await execute('/usr/bin/codesign', ['--display', '-r-', bundlePath]);
         verifyDesignatedRequirement(parseDesignatedRequirement(`${designated.stdout ?? ''}\n${designated.stderr ?? ''}`), receipt.bundleId);
-        await execute('/usr/bin/xcrun', ['stapler', 'validate', bundlePath]);
+        await executeDeveloperTool('stapler', '/usr/bin/xcrun', ['stapler', 'validate', bundlePath]);
         await execute('/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', bundlePath]);
       }
     } catch (cause) {
@@ -220,7 +229,7 @@ function createNativeAdapter({ fs: io = fs, execFile = promisify(cp.execFile), s
   async function verifyLegacy(bundlePath, expected, record) {
     ensure(canonical(await legacyIdentity(bundlePath)) === canonical(expected), 'Legacy source identity changed.', 'stale-candidate');
     const pkg = await readJson(path.join(bundlePath, 'Contents/Resources/app/package.json'), { fs: io });
-    ensure(pkg.name === (record.synthetic ? 'hq-updater-test' : 'hq') && pkg.productName === record.appName, 'Legacy application metadata differs.', 'incompatible');
+    ensure(pkg?.name === (record.synthetic ? 'hq-updater-test' : 'hq') && pkg.productName === record.appName, 'Legacy application metadata differs.', 'incompatible');
     const id = String((await execute('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', path.join(bundlePath, 'Contents/Info.plist')])).stdout).trim();
     ensure(id === record.bundleId, 'Legacy bundle identity differs.', 'incompatible');
     return expected;

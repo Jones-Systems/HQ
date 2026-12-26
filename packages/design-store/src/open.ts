@@ -37,7 +37,7 @@ import {
   TEMP_PREFIX,
   type RootPaths,
 } from './layout.ts';
-import { acquireLock, defaultIsProcessAlive } from './lock.ts';
+import { acquireLock, defaultBootId, defaultIsProcessAlive } from './lock.ts';
 
 export const MIGRATION_MARKER_FORMAT = 'hq.design.store.migration/v1';
 const MIB = 1024 * 1024;
@@ -66,6 +66,7 @@ export interface OpenFileStoreOptions {
   readonly fs?: StoreFs;
   readonly processId?: number;
   readonly isProcessAlive?: (pid: number) => boolean;
+  readonly bootId?: () => Promise<string | null>;
 }
 
 export interface OpenedStore {
@@ -128,6 +129,7 @@ export async function openFileStore(options: OpenFileStoreOptions): Promise<Open
     lockPath: paths.lock,
     pid: options.processId ?? process.pid,
     isProcessAlive: options.isProcessAlive ?? defaultIsProcessAlive,
+    bootId: options.bootId ?? defaultBootId,
   });
   try {
     await sweepRootTemps(ctx);

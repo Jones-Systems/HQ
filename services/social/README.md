@@ -59,6 +59,7 @@ and a JSON object body. Other methods get 405. Every error is exactly `{"error":
 
 `features` in the workspace snapshot lists `hq-editorial-timebox-v1` (only when the host resolves
 `America/New_York`; without zone data any time slot is refused as `Unknown time zone`) and `hq-references-v1`.
+`hq-request-id-v1` means a new draft or a new brand may carry a `request_id`.
 Brand-to-project and supplied-source registry features are advertised after their additive storage migration. Publishing is advertised only with `--publishing simulator`; it has no network provider or credentials.
 
 ## Routes
@@ -66,8 +67,8 @@ Brand-to-project and supplied-source registry features are advertised after thei
 | Route | Result |
 | --- | --- |
 | `GET /api/workspace` | `{brands, content, runs, tools, features, csrf}`. Brands by name (the built-in `default` always exists), content newest first, the latest 200 runs without output, the eight tools. |
-| `POST /api/content` | Save a draft (201 new, 200 updated). A draft carries an optimistic `version`; a stale or unknown `id` is 409. Absent `links` or `planning_slot` keep what is stored (a kept slot is dropped if the new date no longer fits it); `[]` and `null` clear them. A repeated reference is refused. |
-| `POST /api/brands` | `{name}` → `{id, name}` (201). |
+| `POST /api/content` | Save a draft (201 new, 200 updated). A draft carries an optimistic `version`; a stale or unknown `id` is 409. Absent `links` or `planning_slot` keep what is stored (a kept slot is dropped if the new date no longer fits it); `[]` and `null` clear them. A repeated reference is refused. A new draft may carry a `request_id` (32 lowercase hexadecimal digits): asking again with the same one returns the draft it made, as it is now, and changes nothing. |
+| `POST /api/brands` | `{name}` → `{id, name}` (201). It may carry a `request_id` like a new draft; asking again with the same one returns the brand it made. |
 | `GET /api/sample/<tool>` | The tool's fictional sample input; an unknown tool is 400. |
 | `POST /api/runs` | `{tool, input, is_example}` → a queued run (201). With 8 queued or running, 409. |
 | `GET /api/runs/<id>` | The run record, plus `output` once it finished with a result. |

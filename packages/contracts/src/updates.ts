@@ -92,7 +92,7 @@ export interface UpdatePreferences {
 }
 
 export type UpdatePhase = 'unavailable' | 'idle' | 'checking' | 'available' | 'downloading' | 'verifying' | 'ready' | 'scheduled' | 'held' | 'error';
-export type UpdateErrorCode = 'unavailable' | 'invalid' | 'busy' | 'stale-candidate' | 'network' | 'rate-limited' | 'provenance' | 'integrity' | 'incompatible' | 'space' | 'cancelled' | 'permission' | 'recovery-required';
+export type UpdateErrorCode = 'unavailable' | 'invalid' | 'busy' | 'stale-candidate' | 'network' | 'rate-limited' | 'provenance' | 'integrity' | 'unverified' | 'incompatible' | 'space' | 'cancelled' | 'permission' | 'recovery-required';
 export interface UpdateCandidate {
   readonly candidateId: string;
   readonly version: string;

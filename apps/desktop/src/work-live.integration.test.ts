@@ -472,7 +472,7 @@ describe.concurrent('a write whose answer or request is lost', () => {
 });
 
 describe.concurrent('durable queue against the real Planner', () => {
-  it('restores an offline edit and flushes it exactly once after reconnect', () => withScope(async ({ planner, connect, devicePersistence }) => {
+  it('restores an offline edit and sends it exactly once, when the person says so', () => withScope(async ({ planner, connect, devicePersistence }) => {
     const target = await planner();
     const disk = await devicePersistence(target);
     const first = await connect(target, disk());
@@ -489,6 +489,9 @@ describe.concurrent('durable queue against the real Planner', () => {
     expect(restarted.store.getState().queued).toHaveLength(1);
     await target.start();
     await restarted.store.poll();
+    expect(restarted.store.getState().queued).toMatchObject([{ state: 'kept' }]);
+    expect(restarted.sent(c => c.method === 'PATCH')).toBe(0);
+    await restarted.store.sendKept();
     expect(restarted.store.getState().queued).toEqual([]);
     expect(one(await rawItems(target), 'Kept offline')).toMatchObject({ id, revision: 2 });
     const patches = restarted.sent(c => c.method === 'PATCH');

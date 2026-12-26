@@ -13,7 +13,9 @@ it('emitted sandbox preload sends the exact typed r3 calls through closed channe
   expect(Object.keys(services.studio!)).toEqual(['call']);
   await services.studio!.call('studio.list', {});
   expect(invoke).toHaveBeenLastCalledWith('hq:svc:design', 'studio.list', {});
-  await services.work.call('export', { format: 'markdown' }); expect(invoke).toHaveBeenLastCalledWith('hq:svc:work', 'export', { format: 'markdown' });
+  // Social and Work requests also carry the stamp of the address their page was opened with.
+  await services.work.call('export', { format: 'markdown' }, 'opaque'); expect(invoke).toHaveBeenLastCalledWith('hq:svc:work', 'export', { format: 'markdown' }, 'opaque');
+  await services.social.call('workspace', {}, 'opaque'); expect(invoke).toHaveBeenLastCalledWith('hq:svc:social', 'workspace', {}, 'opaque');
   expect(Object.keys(services.design)).toEqual(['call']); expect(Object.keys(services.work)).toEqual(['call']);
   // The device document for Work: its own closed channel, exposed directly after `work`, with the same single member.
   await services.workLocal!.call('load', {}); expect(invoke).toHaveBeenLastCalledWith('hq:svc:work-local', 'load', {});

@@ -142,6 +142,10 @@ async function runSequence(seed: number, coverage: Coverage) {
   for (const title of SEEDED) await device.create({ title, status: 'next' }, deviceRid());
 
   let store!: WorkStore;
+  /** The cards that stand where another device put them, each with the revision that gave it. */
+  const movedElsewhere = new Map<string, number>();
+  /** The moves asked for whose outcome is still open, each with the card as the user saw it. */
+  const asked: { id: string; status: Status; anchor: Anchor; seen: Item | undefined }[] = [];
   const failures: string[] = [];
   const net = courier(device, control, {
     beforeApply(method, args) {
@@ -149,10 +153,20 @@ async function runSequence(seed: number, coverage: Coverage) {
       // already holds the edit. A send at an older revision is refused by the Planner, so only a matching one counts.
       const requestId = String(args[args.length - 1]);
       const entry = store?.getState().queued.find((q) => q.requestId === requestId && q.state === 'sending');
-      if (!entry || (method !== 'patch' && method !== 'move')) return;
-      coverage.hit('queue_sent');
+      const move = method === 'move' && !entry ? asked.find(({ id }) => id === args[0]) : undefined;
+      const held = move && control.stored().find((i) => i.id === move.id);
+      // Moved away and back again, the card stands where the user saw it.
+      if (move?.seen && held && move.status === args[2] && sameValue(move.anchor, args[3]) && held.revision === args[1]
+        && (movedElsewhere.get(move.id) ?? 0) > move.seen.revision && (held.status !== move.seen.status || held.position !== move.seen.position)) {
+        failures.push(`move ${requestId} took a card from where another device had put it after the user made that move`);
+      }
+      if (method !== 'patch' && method !== 'move') return;
+      if (entry) coverage.hit('queue_sent');
       const current = control.stored().find((i) => i.id === args[0]);
       if (!current || current.revision !== args[1]) return;
+      const elsewhere = movedElsewhere.get(current.id) ?? 0;
+      if (method === 'move') movedElsewhere.delete(current.id);
+      if (!entry) return;
       const base = entry.base as Item;
       if (method === 'patch') {
         for (const [field, value] of Object.entries(args[2] as Record<string, unknown>)) {
@@ -161,8 +175,8 @@ async function runSequence(seed: number, coverage: Coverage) {
             failures.push(`queued patch ${requestId} overwrote ${field}: Planner had ${JSON.stringify(before)}, the user saw ${JSON.stringify((base as unknown as Record<string, unknown>)[field])}`);
           }
         }
-      } else if (current.status !== base.status && current.status !== args[2]) {
-        failures.push(`queued move ${requestId} overwrote status ${current.status} (the user saw ${base.status})`);
+      } else if ((current.status !== base.status || current.position !== base.position) && elsewhere > base.revision) {
+        failures.push(`queued move ${requestId} took a card from ${current.status} ${current.position}, where another device had put it (the user saw ${base.status} ${base.position})`);
       }
     },
     delivered(method, value) {
@@ -346,7 +360,9 @@ async function runSequence(seed: number, coverage: Coverage) {
         const status = r.pick(STATUS_IDS);
         const anchor = anchorIn(store.getState().items, status, id);
         trace.push(`move ${id} ${status} ${JSON.stringify(anchor)}`);
-        track('move', store.move(id, status, anchor), outcomeOf('move'));
+        const move = { id, status, anchor, seen: known().find((i) => i.id === id) };
+        asked.push(move);
+        track('move', store.move(id, status, anchor).finally(() => asked.splice(asked.indexOf(move), 1)), outcomeOf('move'));
         break;
       }
       case 'archive': {
@@ -393,7 +409,9 @@ async function runSequence(seed: number, coverage: Coverage) {
         if (roll < 0.5) await device.patch(item.id, item.revision, patchFor(item.id, DEVICE_TITLES) as ItemPatch, deviceRid());
         else if (roll < 0.8) {
           const status = r.pick(STATUS_IDS);
-          await device.move(item.id, item.revision, status, { place: r.chance(0.5) ? 'top' : 'bottom' }, deviceRid());
+          const { item: moved } = await device.move(item.id, item.revision, status, { place: r.chance(0.5) ? 'top' : 'bottom' }, deviceRid());
+          // Put where it already was, a card can get another position number, but no new revision: nobody moved it.
+          if (moved!.revision !== item.revision && (moved!.status !== item.status || moved!.position !== item.position)) movedElsewhere.set(item.id, moved!.revision);
         } else await device.setArchived(item.id, item.revision, !item.archived_at, deviceRid());
         coverage.hit('device_write');
         break;

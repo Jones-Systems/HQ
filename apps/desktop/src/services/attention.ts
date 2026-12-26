@@ -22,8 +22,8 @@ export interface SourcesSummary {
   readonly sentence: string;
 }
 
-/** `HH:MM` out of a stale source's detail ("09:12 · not rechecked since"). */
-const clockOf = (wording: SourceWording) => /^\d{2}:\d{2}/u.exec(wording.detail)?.[0] ?? '';
+/** The time out of a stale source's detail ("09:12 · not rechecked since", or "Oct 20, 09:12 · …" from an earlier day). */
+const clockOf = (wording: SourceWording) => /^(?:\p{L}+ \d+, )?\d{2}:\d{2}/u.exec(wording.detail)?.[0] ?? '';
 
 /** Worst first: failed, unreachable, unavailable, last reachable, limited, checking, sample data, then ready. */
 export function summarizeSources(statuses: Readonly<Record<DataSource, SourceWording>>): SourcesSummary {

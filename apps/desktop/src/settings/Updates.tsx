@@ -29,6 +29,7 @@ const ERROR_MESSAGES: Record<UpdateErrorCode, string> = {
   'rate-limited': 'The update service is limiting requests. Wait before checking again.',
   provenance: 'The update’s source could not be verified. It cannot be installed.',
   integrity: 'The download could not be verified. It cannot be installed.',
+  unverified: 'HQ could not check the update just now. Try again.',
   incompatible: 'This update is not compatible with the current installation.',
   space: 'There is not enough free space to prepare this update.',
   cancelled: 'The download was cancelled. No installation was scheduled by this action.',
@@ -77,7 +78,7 @@ function phaseDescription(status: UpdateStatus) {
     case 'downloading': return 'The update is downloading in the background. You can cancel the download.';
     case 'verifying': return 'HQ is checking the downloaded update before it can be scheduled.';
     case 'ready': return 'The download is verified. Choose Install on next launch to accept this exact update.';
-    case 'scheduled': return 'This update will install the next time HQ starts, after this session ends. You can cancel before then.';
+    case 'scheduled': return status.error ? 'HQ tries to install this update each time it starts, until you cancel it.' : 'This update will install the next time HQ starts, after this session ends. You can cancel before then.';
     case 'held': return 'Installation is paused until the recovery state is resolved.';
     case 'error': return 'The update action did not complete. Review the message below.';
   }
@@ -173,12 +174,16 @@ export function Updates({ port = window.hqUpdates, headingId }: { port?: Updates
       }
       if (!result.ok && intent === latestIntent.current) {
         // One surface for a failure: the notice at the top of the panel stays until the next action, with Retry where repeating is safe.
-        setMessage(ERROR_MESSAGES[result.code]);
+        // Only the host knows whether the download was kept or has to be fetched again.
+        const hostSays = ['integrity', 'unverified'].includes(result.code) && result.status.error?.code === result.code ? result.status.error.message : null;
+        setMessage(hostSays ?? ERROR_MESSAGES[result.code]);
         setRetryCheck(action === 'check' && result.code !== 'cancelled');
         if (result.code === 'cancelled') toast.info('Download cancelled', { description: 'No installation was scheduled.' });
       } else if (result.ok && intent === latestIntent.current) {
         const candidate = result.status.candidate;
-        if (action === 'check') toast.success(result.status.phase === 'available' && candidate ? `HQ ${candidate.version} is available` : 'No update available');
+        // A download answers once it is verified, so both a check and a download can end with an update ready to install.
+        if (candidate && result.status.phase === 'ready' && (action === 'check' || action === 'download')) toast.success(`HQ ${candidate.version} is ready to install`);
+        else if (action === 'check') toast.success(candidate ? `HQ ${candidate.version} is available` : 'No update available');
         else if (DONE_TOASTS[action]) toast.success(DONE_TOASTS[action]!.title, DONE_TOASTS[action]!.description ? { description: DONE_TOASTS[action]!.description! } : {});
       }
     } catch {

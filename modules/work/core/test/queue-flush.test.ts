@@ -237,17 +237,37 @@ describe('compare and swap: move, archive, review', () => {
     expect(h.net.writes()).toEqual([]);
   });
 
-  it('sends a move when the Planner already moved the item to my status, keeping the recorded anchor', async () => {
+  it('conflicts a move when someone else has put the item in another place, in its own column or in the one it was to go to', async () => {
+    const h = await setup();
+    const [a, b, c] = [h.byTitle('A'), h.byTitle('B'), h.byTitle('C')];
+    await h.goOffline();
+    await h.store.move(a.id, 'done', { place: 'top' });
+    await h.store.move(b.id, 'next', { place: 'top' });
+    await h.device.move(a.id, a.revision, 'done', { place: 'bottom' }, h.otherRid());
+    await h.device.move(b.id, b.revision, 'next', { after_id: c.id }, h.otherRid());
+    await h.reconnect();
+    expect(conflictsOf(h).map(({ conflict }) => conflict!.fields)).toEqual([['status'], ['position']]);
+    expect(h.net.writes()).toEqual([]);
+    // Keep mine: over where they are now.
+    for (const { queueId } of conflictsOf(h)) await h.store.resolveQueued(queueId, 'keep_mine');
+    expect(h.net.writes().map(({ args }) => args.slice(0, 4))).toEqual([[a.id, 2, 'done', { place: 'top' }], [b.id, 2, 'next', { place: 'top' }]]);
+    expect(h.store.getState().queued).toEqual([]);
+  });
+
+  it('sends moves when only their neighbours have moved, and a second move of the same item after the first', async () => {
     const h = await setup();
     const [a, b] = [h.byTitle('A'), h.byTitle('B')];
     await h.goOffline();
-    await h.store.move(a.id, 'done', { place: 'top' });
-    await h.device.move(a.id, a.revision, 'done', { place: 'bottom' }, h.otherRid());
-    await h.device.move(b.id, b.revision, 'done', { place: 'bottom' }, h.otherRid());
+    await h.store.move(b.id, 'next', { place: 'bottom' });
+    await h.store.move(b.id, 'active', { place: 'top' });
+    await h.store.patch(a.id, { priority: 'high' });
+    await h.store.move(a.id, 'active', { place: 'top' });
+    await h.store.move(a.id, 'active', { after_id: b.id });
+    await h.device.create({ title: 'D', status: 'next' }, h.otherRid());
     await h.reconnect();
-    expect(h.net.writes()[0]!.args.slice(0, 4)).toEqual([a.id, 2, 'done', { place: 'top' }]);
-    expect(h.stored('A').status).toBe('done');
     expect(h.store.getState().queued).toEqual([]);
+    expect(h.net.writes()).toHaveLength(5);
+    expect(h.stored('B').position).toBeLessThan(h.stored('A').position);
   });
 
   it('conflicts a move when the Planner archived the item, or restored it', async () => {

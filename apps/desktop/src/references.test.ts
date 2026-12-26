@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ModulePort, ReferenceEnvelope } from '@hq/contracts';
 import type { ReferenceProvider } from '@hq/contracts/references';
+import { createWorkReferenceProvider } from '@hq/work';
 import { createReferencePort, RESOLUTION_MAX_AGE } from './references';
 import { App } from './App';
 import { selectDesktopProject } from './interactive-runtime';
@@ -46,6 +47,18 @@ it('unknown kinds and mismatched projects remain read-only and never call a prov
   const back = { label: 'Source', to: envelope.returnDestination };
   port.open({ ...envelope, projectId: 'other' }, back); port.open({ ...envelope, kind: 'missing-kind' }, back);
   expect(open).not.toHaveBeenCalled(); expect(p.resolve).not.toHaveBeenCalled(); expect(notice).toHaveBeenCalledTimes(2);
+});
+it('opens a Work card when the Planner runs on a computer whose clock is a little ahead', async () => {
+  const now = Date.parse('2026-10-21T16:00:00.000Z');
+  const item = { id: 'one', title: 'Card', revision: 1, archived_at: null };
+  const work = createWorkReferenceProvider('hq-local',
+    { snapshot: async () => ({ items: [item], observedAt: new Date(now + 250).toISOString() }) as never }, () => new Date(now));
+  const open = vi.fn(), notice = vi.fn();
+  const port = createReferencePort([work], { projectId: () => 'hq-local', open, notice }, () => now);
+  port.open(envelope, { label: 'Source', to: envelope.returnDestination });
+  await waitFor(() => expect(open.mock.calls.length + notice.mock.calls.length).toBe(1), { interval: 5 });
+  expect(notice).not.toHaveBeenCalled();
+  expect(open.mock.calls[0]![1]).toBe('item/one');
 });
 it('a pending reference cannot navigate after the user cancels it', async () => {
   let release!: (value: { status: 'available'; observedAt: string; destination: string }) => void;

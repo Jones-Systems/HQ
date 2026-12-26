@@ -62,7 +62,7 @@ function faultController() {
     disarm() { const fired = armed?.fired ? armed.name : null; armed = null; return fired; },
     async checkpoint(name, detail) {
       if (!armed || armed.fired || name !== armed.name) return;
-      if (typeof detail === 'string' && /\/gate(?:-reconciliation)?\/owner\.json$/.test(detail)) return;
+      if (typeof detail === 'string' && /\/gate(?:-[a-f0-9]{32})?\/owner\.json$/.test(detail)) return;
       if (--armed.remaining > 0) return;
       armed.fired = true;
       throw new InjectedFault(name);
@@ -83,7 +83,7 @@ const REQUIRED = [
   'op:activate:awaiting-health', 'op:activate:duplicate', 'op:activate:refused-terminal', 'op:recover:restored', 'op:recover:held', 'op:recover:duplicate-terminal', 'op:recover-stale:refused',
   'op:launch:opened', 'op:launch:refused', 'op:launch:duplicate', 'op:ack:committed', 'op:ack:refused', 'op:prepare:prepared', 'op:prepare:refused-active', 'op:prepare:refused-after-commit', 'op:prepare:history-full',
   // Adversarial episodes: stale and corrupt locks, manifests, journals, stages and caches, writers and unknown inventory.
-  'episode:stale-lock:reconciled', 'episode:live-lock:refused', 'episode:corrupt-lock:refused', 'episode:missing-lock-owner:refused', 'episode:stale-manifest:refused',
+  'episode:stale-lock:reconciled', 'episode:live-lock:refused', 'episode:corrupt-lock:refused', 'episode:missing-lock-owner:taken', 'episode:stale-manifest:refused',
   'episode:checksum-mismatch:refused', 'episode:corrupt-manifest:refused', 'episode:corrupt-journal:refused', 'episode:corrupt-stage:quarantined', 'episode:corrupt-stage:refused',
   'episode:corrupt-cache:refused', 'episode:interrupted-copy:partial', 'episode:writer:refused', 'episode:writer:held', 'episode:unknown-inventory:refused',
   'episode:unknown-inventory:held', 'episode:unproved-stage:held', 'drain:converged-restored', 'drain:converged-committed',
@@ -177,7 +177,7 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
     const installed = canonical((await readJson(recordPath(record.targetPath), { fs: mem })).installed);
     if (journal?.state === 'committed' ? ![priorReceipt, candidateReceipt].includes(installed) : installed !== priorReceipt) fail('the installation record names a build the active path does not hold');
     if (mem.readFileSync(profile, 'utf8') !== 'synthetic profile bytes') fail('profile bytes changed');
-    const leftovers = mem.readdirSync(f.root, { recursive: true }).filter(name => name.endsWith('.tmp') || ['gate', 'gate-reconciliation'].includes(path.basename(name)));
+    const leftovers = mem.readdirSync(f.root, { recursive: true }).filter(name => name.endsWith('.tmp') || path.basename(name).startsWith('gate'));
     if (leftovers.length) fail(`temporary files or locks remain: ${leftovers.map(name => path.basename(name)).join(', ')}`);
   }
   function checkTransition(before, after, op) {
@@ -260,7 +260,7 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
         // The installed bundle is verified before the journal is consulted, so an active swap refuses on whichever fails first.
         if (journal && !TERMINAL.includes(journal.state)) return { reject: [{ P: 'recovery-required', C: 'integrity', other: 'integrity', absent: 'ENOENT' }[s.where.target]], unchanged: true, tag: 'refused-active' };
         if (journal?.state === 'committed') return { reject: ['integrity'], unchanged: true, tag: 'refused-after-commit' };
-        if (journal && s.history.length >= 2 && !s.history.includes(`${journal.operationId}.json`)) return { reject: ['space'], unchanged: true, tag: 'history-full' };
+        if (journal && s.history.length >= 2 && !s.history.includes(`${journal.operationId}.json`)) return { reject: ['retained'], unchanged: true, tag: 'history-full' };
         return { state: 'prepared', tag: 'prepared' };
       default: throw new Error(`No expectation for ${op}`);
     }
@@ -391,11 +391,18 @@ async function runSequence(t, seed, { coverage = createCoverage([]), plant = nul
     async 'corrupt-lock'() {
       const directory = path.join(record.stateRoot, 'gate');
       mem.mkdirSync(directory, { mode: 0o700 });
-      const missing = random.chance(0.4);
-      if (!missing) mem.writeFileSync(path.join(directory, 'owner.json'), random.pick(['{"schemaVersion":1', 'null', '{"schemaVersion":1,"installationId":"other-installation","nonce":"x","process":null}']));
+      if (random.chance(0.4)) {
+        // An empty gate is one that nobody holds; the operation runs normally.
+        const s = await summarize();
+        await operate(random.pick(s.journal && !TERMINAL.includes(s.journal.state) ? ['activate', 'recover'] : ['prepare', 'recover']), { interrupt: false, before: s });
+        if (exists(directory)) fail('an empty gate was not taken and released');
+        else coverage.hit('episode:missing-lock-owner:taken');
+        return;
+      }
+      mem.writeFileSync(path.join(directory, 'owner.json'), random.pick(['{"schemaVersion":1', 'null', '{"schemaVersion":1,"installationId":"other-installation","nonce":"x","process":null}']));
       try {
-        await refusedEverywhere(missing ? 'missing-lock-owner' : 'corrupt-lock', [random.pick(['activate', 'recover', 'prepare'])], missing ? ['recovery-required'] : ['invalid', 'recovery-required'],
-          async () => coverage.hit(`episode:${missing ? 'missing-lock-owner' : 'corrupt-lock'}:refused`));
+        await refusedEverywhere('corrupt-lock', [random.pick(['activate', 'recover', 'prepare'])], ['invalid', 'recovery-required'],
+          async () => coverage.hit('episode:corrupt-lock:refused'));
       } finally { mem.rmSync(directory, { recursive: true, force: true }); }
     },
     async 'stale-manifest'() {

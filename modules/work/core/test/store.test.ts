@@ -4,6 +4,7 @@ import { fixtureTransport } from '../../live/test/support';
 import { createFixturePlanner, MAX_REMEMBERED_REQUESTS } from '../fixtures/adapter';
 import { withFaults } from '../fixtures/faults';
 import { PLANNER_PORT_KEYS, REPLAY_FEATURE, type PlannerPort } from '../port';
+import { gate, setup as setupQueue } from './queue-support';
 import { createWorkStore, saveLabel, sharedWorkStore, UNDO_LIMIT, type WorkStore } from '../store';
 
 function clock(start = '2026-10-21T16:00:00.000Z') {
@@ -63,6 +64,85 @@ describe('save states and projection', () => {
     const outcome = await store.move(byTitle('A').id, 'next', { after_id: b.id });
     expect(outcome).toEqual({ status: 'failed', error: { kind: 'order_conflict' } });
     expect(store.getState().notices.at(-1)!.text).toMatch(/nothing moved/u);
+  });
+
+  describe.each(['patch', 'move'] as const)('a move made while the answer to an earlier %s of the card is on its way', (earlier) => {
+    /** `meanwhile` happens before that answer comes, and HQ reads the board after it. */
+    async function moveWhileWaiting(meanwhile: (h: Awaited<ReturnType<typeof setupQueue>>, id: string) => Promise<unknown>) {
+      const [reached, answer] = [gate(), gate()];
+      const h = await setupQueue({ wrap: (port) => ({ ...port, [earlier]: async (...args: never[]) => {
+        const result = await (port[earlier] as (...a: never[]) => Promise<unknown>)(...args);
+        reached.open();
+        await answer.opened;
+        return result;
+      } }) });
+      const { id } = h.byTitle('A');
+      const first = earlier === 'patch' ? h.store.patch(id, { priority: 'high' }) : h.store.move(id, 'next', { place: 'bottom' });
+      await reached.opened;
+      const move = h.store.move(id, 'active', { place: 'top' });
+      await meanwhile(h, id);
+      await h.store.poll();
+      answer.open();
+      expect(await first).toMatchObject({ status: 'saved' });
+      return { h, outcome: await move };
+    }
+
+    it('does not take the card from where someone else has put it since', async () => {
+      const { h, outcome } = await moveWhileWaiting((h, id) => h.device.move(id, h.stored('A').revision, 'considering', { place: 'top' }, h.otherRid()));
+      expect(outcome).toMatchObject({ status: 'failed', error: { kind: 'revision_conflict', current: { status: 'considering' } } });
+      expect(h.stored('A').status).toBe('considering');
+      expect(h.shown('A').status).toBe('considering');
+      expect(h.store.getState()).toMatchObject({ pending: [], conflicts: [{ attempted: { op: 'move', status: 'active' } }] });
+      // Moved again, now that the person has seen it there.
+      expect(await h.store.move(h.stored('A').id, 'active', { place: 'top' })).toMatchObject({ status: 'saved' });
+      expect(h.stored('A').status).toBe('active');
+    });
+
+    it('goes through when only its neighbours moved or someone else edited it', async () => {
+      const { h, outcome } = await moveWhileWaiting(async (h, id) => {
+        await h.device.create({ title: 'D', status: 'next' }, h.otherRid());
+        await h.device.patch(id, h.stored('A').revision, { notes: 'theirs' }, h.otherRid());
+      });
+      expect(outcome).toMatchObject({ status: 'saved' });
+      expect(h.stored('A')).toMatchObject({ status: 'active', notes: 'theirs' });
+    });
+  });
+
+  describe('a move that still waits while Check finds that an earlier move with a lost answer was saved', () => {
+    /** Card A is moved to Active and the answer is lost. Its next move waits behind a review until after the Check. */
+    async function moveBehindLostMove(meanwhile: (h: Awaited<ReturnType<typeof setupQueue>>, id: string) => Promise<unknown>) {
+      const h = await setupQueue({ recovery: true, load: false });
+      await h.device.move(h.stored('A').id, h.stored('A').revision, 'next', { place: 'bottom' }, h.otherRid());
+      await h.store.load();
+      const { id, revision } = h.byTitle('A');
+      h.faults.next('lose-response');
+      expect(await h.store.move(id, 'active', { place: 'top' })).toMatchObject({ status: 'unconfirmed' });
+      const { requestId } = h.store.getState().unconfirmed[0]!;
+      const review = h.net.hold('markReviewed');
+      const reviewed = h.store.markReviewed(id);
+      await review.reached;
+      const move = h.store.move(id, 'considering', { place: 'top' });
+      h.stub.recovery.check = async () => ({ outcome: 'replayed', result: { ...await h.device.move(id, revision, 'active', { place: 'top' }, requestId), replayed: true } });
+      await h.store.reconcile();
+      expect(h.store.getState().unconfirmed).toEqual([]);
+      await meanwhile(h, id);
+      await h.store.poll();
+      review.release();
+      await reviewed;
+      return { h, outcome: await move };
+    }
+
+    it('goes through when nobody else moved the card', async () => {
+      const { h, outcome } = await moveBehindLostMove(async () => {});
+      expect(outcome).toMatchObject({ status: 'saved' });
+      expect(h.stored('A').status).toBe('considering');
+    });
+
+    it('does not take the card when someone else has put it back where it was before', async () => {
+      const { h, outcome } = await moveBehindLostMove((h, id) => h.device.move(id, h.stored('A').revision, 'next', { place: 'bottom' }, h.otherRid()));
+      expect(outcome).toMatchObject({ status: 'failed', error: { kind: 'revision_conflict', current: { status: 'next' } } });
+      expect(h.stored('A').status).toBe('next');
+    });
   });
 
   it('reports a revision conflict truthfully with the current item', async () => {
@@ -290,6 +370,18 @@ describe('unknown writes: no automatic retry; Check looks up, Apply is explicit 
 });
 
 describe('a confirmed write whose read-back fails', () => {
+  it('still fetches changes made elsewhere when the refresh after a write fails and a later write succeeds', async () => {
+    const { store, byTitle, device, otherRid, faults } = await setup();
+    await device.create({ title: 'From the phone', status: 'next' }, otherRid());
+    faults.readsUnavailable(true);
+    await store.patch(byTitle('A').id, { notes: 'mine' });
+    await vi.waitFor(() => expect(store.getState().connection.status).toBe('offline'));
+    faults.readsUnavailable(false);
+    expect((await store.undo()).status).toBe('undone');
+    await store.poll();
+    expect(store.getState().confirmed!.items.map((item) => item.title)).toContain('From the phone');
+  });
+
   it('stays saved, is never re-sent, and the next poll refreshes even at the same version', async () => {
     const now = clock();
     const fixture = createFixturePlanner({ now, newId: counter('item'), features: [REPLAY_FEATURE] });
@@ -316,6 +408,54 @@ describe('a confirmed write whose read-back fails', () => {
   });
 });
 
+describe('a Planner put back to an older copy', () => {
+  it('shows what the Planner now holds instead of staying offline on the newer copy', async () => {
+    const now = clock();
+    const copy = async (writes: number) => {
+      const { port } = createFixturePlanner({ now, newId: counter('item') });
+      const requestId = counter('seed-', 8);
+      await port.create({ title: 'Kept in both' }, requestId());
+      for (let i = 1; i < writes; i += 1) await port.create({ title: `Only in the newer copy ${i}` }, requestId());
+      return port;
+    };
+    let planner = await copy(3);
+    const forward = Object.fromEntries(PLANNER_PORT_KEYS.map((key) => [key, (...args: unknown[]) => (planner[key] as (...a: unknown[]) => Promise<unknown>)(...args)])) as unknown as PlannerPort;
+    const { port, faults } = withFaults(forward);
+    const store = createWorkStore(port, { now, newRequestId: counter('req-', 8) });
+    await store.load();
+    expect(store.getState().items).toHaveLength(3);
+
+    faults.readsUnavailable(true);
+    await store.load();
+    expect(store.getState().connection.status).toBe('offline');
+    planner = await copy(1);
+    faults.readsUnavailable(false);
+    await store.poll();
+    await store.poll();
+    expect(store.getState().connection.status).toBe('online');
+    expect(store.getState().items.map((i) => i.title)).toEqual(['Kept in both']);
+  });
+
+  it.each(['an old copy', 'a failure'])('a read asked for earlier never replaces what a later one brought (%s)', async (late) => {
+    const { port } = createFixturePlanner({ now: clock(), newId: counter('item') });
+    for (const title of ['A', 'B', 'C']) await port.create({ title }, `seed-${title}-0000`);
+    const store = createWorkStore(port, { now: clock(), newRequestId: counter('req-', 8) });
+    await store.load();
+    const early = await port.snapshot();
+    const answers: { resolve(value: typeof early): void; reject(reason: Error): void }[] = [];
+    vi.spyOn(port, 'snapshot').mockImplementation(() => new Promise((resolve, reject) => { answers.push({ resolve, reject }); }));
+    const reads = [store.load(), store.load()];
+    answers[1]!.resolve({ ...early, stateVersion: 2, items: early.items.slice(0, 2) });
+    await reads[1];
+    expect(store.getState().items).toHaveLength(2);
+    if (late === 'a failure') answers[0]!.reject(new Error('timed out'));
+    else answers[0]!.resolve({ ...early, stateVersion: 1, items: early.items.slice(0, 1) });
+    await reads[0];
+    expect(store.getState().items).toHaveLength(2);
+    expect(store.getState().connection.status).toBe('online');
+  });
+});
+
 describe('undo (RW-7, RW-8)', () => {
   it('restores a move to its exact neighbour anchor', async () => {
     const { store, byTitle } = await setup();
@@ -325,6 +465,18 @@ describe('undo (RW-7, RW-8)', () => {
     expect(await store.undo()).toEqual({ status: 'undone' });
     await store.load();
     expect(order(store, 'next')).toEqual(['A', 'B', 'C']);
+  });
+
+  it('keeps the entry when the Planner could not take the undo, so it can be undone later', async () => {
+    const { store, byTitle, faults } = await setup();
+    await store.patch(byTitle('A').id, { notes: 'one' });
+    faults.next('unavailable');
+    expect(await store.undo()).toMatchObject({ status: 'failed', error: { kind: 'unavailable' } });
+    expect(byTitle('A').notes).toBe('one');
+    await store.poll();
+    expect(await store.undo()).toEqual({ status: 'undone' });
+    expect(byTitle('A').notes).toBe('');
+    expect(await store.undo()).toEqual({ status: 'empty' });
   });
 
   it('consumes each entry once across the toast action and Ctrl/⌘+Z', async () => {
@@ -367,6 +519,36 @@ describe('undo (RW-7, RW-8)', () => {
     await device.move(b.id, b.revision, 'on_hold', { place: 'top' }, otherRid());
     await store.load();
     expect(await store.undo()).toEqual({ status: 'refused', message: 'Not undone: Status was changed again since; the newer value was kept.' });
+  });
+
+  it('refuses to undo a move after someone else gave the card another place in the same column, also when only the refusal tells', async () => {
+    for (const read of [true, false]) {
+      const { store, byTitle, device, otherRid, control } = await setup();
+      for (const title of ['A', 'B']) await store.move(byTitle(title).id, 'active', { place: 'bottom' });
+      const a = byTitle('A');
+      await store.move(a.id, 'active', { place: 'bottom' });
+      await device.move(a.id, a.revision + 1, 'active', { place: 'top' }, otherRid());
+      await device.create({ title: 'D', status: 'active' }, otherRid());
+      if (read) await store.load();
+      expect(await store.undo()).toEqual({ status: 'refused', message: 'Not undone: Place was changed again since; the newer value was kept.' });
+      const order = control.stored().filter(({ status }) => status === 'active').sort((x, y) => x.position - y.position).map(({ title }) => title);
+      expect(order).toEqual(['D', 'A', 'B']);
+    }
+  });
+
+  it('undoes a move whose card was edited, or whose neighbours moved', async () => {
+    const { store, byTitle, device, otherRid, control } = await setup();
+    const a = byTitle('A');
+    const now = () => control.stored().find(({ id }) => id === a.id)!;
+    const moved = await store.move(a.id, 'active', { place: 'top' });
+    await device.create({ title: 'D', status: 'active' }, otherRid());
+    await store.load();
+    expect(await store.undoEntry(moved.status === 'saved' ? moved.undoId! : '')).toEqual({ status: 'undone' });
+    expect(now().status).toBe('next');
+    await store.move(a.id, 'active', { place: 'top' });
+    await device.patch(a.id, now().revision, { notes: 'theirs' }, otherRid());
+    expect(await store.undo()).toEqual({ status: 'undone' });
+    expect(now()).toMatchObject({ status: 'next', notes: 'theirs' });
   });
 
   it('undoes a create by archiving it', async () => {

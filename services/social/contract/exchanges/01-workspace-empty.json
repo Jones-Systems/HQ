@@ -17,7 +17,7 @@
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
       "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
-      "Content-Length": "1655"
+      "Content-Length": "1674"
     },
     "body": {
       "brands": [
@@ -91,7 +91,8 @@
         "hq-editorial-timebox-v1",
         "hq-references-v1",
         "hq-brand-project-v1",
-        "hq-sources-v1"
+        "hq-sources-v1",
+        "hq-request-id-v1"
       ],
       "csrf": "synthetic-workspace-token",
       "sources": []

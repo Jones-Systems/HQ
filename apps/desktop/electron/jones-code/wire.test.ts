@@ -37,3 +37,31 @@ it('reads the public descriptor without a tools inventory and refuses apparently
   expect(await client.call('t3_thread_send', {})).toEqual({ code: 'thread_not_sendable' });
   expect(methods).toEqual(['initialize', 'notifications/initialized', 'tools/call', 'tools/call']);
 });
+/** A receiver that hands out sessions and refuses unknown ones, as the MCP transport requires after a restart. */
+function receiver() {
+  const methods: string[] = []; let session = 0, reachable = true;
+  const fetcher = vi.fn(async (_url: unknown, init: RequestInit) => {
+    if (!reachable) throw new TypeError('fetch failed');
+    const request = JSON.parse(String(init.body)), sent = (init.headers as Record<string, string>)['mcp-session-id'];
+    methods.push(request.method);
+    if (request.method === 'initialize') return Response.json({ jsonrpc: '2.0', id: request.id, result: {} }, { headers: { 'mcp-session-id': `session-${++session}` } });
+    if (sent !== `session-${session}`) return new Response(null, { status: 404 });
+    if (request.method === 'notifications/initialized') return new Response(null, { status: 202 });
+    return Response.json({ jsonrpc: '2.0', id: request.id, result: { structuredContent: { projects: [] } } });
+  });
+  const client = createMcpClient({ base: 'https://example.com', token: async () => 'synthetic', unauthorized: vi.fn(), fetch: fetcher as typeof fetch });
+  return { client, methods, reach: (value: boolean) => { reachable = value; }, restart: () => { session += 1; } };
+}
+it('connects on the next call when the receiver could not be reached the first time', async () => {
+  const { client, reach } = receiver();
+  reach(false); await expect(client.call('t3_project_list', {})).rejects.toThrow('fetch failed');
+  reach(true); expect(await client.call('t3_project_list', {})).toEqual({ projects: [] });
+});
+it('starts a new session after the receiver restarted, and never sends the refused call again by itself', async () => {
+  const { client, methods, restart } = receiver();
+  await client.call('t3_project_list', {}); restart(); methods.length = 0;
+  await expect(client.call('t3_thread_send', {})).rejects.toThrow('MCP response unavailable');
+  expect(methods).toEqual(['tools/call']);
+  expect(await client.call('t3_project_list', {})).toEqual({ projects: [] });
+  expect(methods).toEqual(['tools/call', 'initialize', 'notifications/initialized', 'tools/call']);
+});

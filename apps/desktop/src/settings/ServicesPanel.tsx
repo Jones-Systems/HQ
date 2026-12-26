@@ -10,7 +10,7 @@ import { chipFor, serviceDetail } from './status';
 
 const NO_CONFIG = 'Service configuration is unavailable in this window.';
 
-// Native configuration stores only the origin and clears a previous address on rejection.
+// Native configuration stores only the origin and changes nothing when it refuses one.
 function validAddress(input: string) {
   try {
     const url = new URL(input);
@@ -20,7 +20,7 @@ function validAddress(input: string) {
 }
 
 function DomainRow({ domain, config, selected, actions }: { domain: ServiceDomain; config?: ServiceConfigTransport; selected: boolean; actions: SettingsActions }) {
-  const { statuses, busy: checkingAny, reload } = useDataSources();
+  const { statuses, restart, busy: checkingAny, reload } = useDataSources();
   const runCheck = useSourceCheck();
   const status = statuses[domain];
   const name = SOURCE_NAMES[domain];
@@ -60,11 +60,11 @@ function DomainRow({ domain, config, selected, actions }: { domain: ServiceDomai
         const result = await config.set({ domain, baseUrl: input }).finally(() => reload(domain));
         if (result.policy === 'rejected' || !result.configured) {
           setAddressError('HQ could not save this address. Check the address and try again.');
-          return { ok: false, title: 'Address rejected', detail: 'The service is unavailable in this session. Check the saved configuration before relying on it.' };
+          return { ok: false, title: 'Address rejected', detail: 'Nothing was changed.' };
         }
         setInput('');
         form.close();
-        return { ok: true, toast: { title: `${name} address saved`, meta: 'Reload HQ to use it' } };
+        return { ok: true, toast: { title: `${name} address saved`, meta: 'Quit and reopen HQ to use it' } };
       },
     });
   };
@@ -86,6 +86,9 @@ function DomainRow({ domain, config, selected, actions }: { domain: ServiceDomai
     <Presence show={rejected && !failure} motion="collapse" initial={false}>
       <div className="settings-row-notice"><InlineNotice variant="bar" tone="warning" live="off" title="Address rejected">Use an allowed address and save it successfully.</InlineNotice></div>
     </Presence>
+    <Presence show={restart[domain] === true} motion="collapse" initial={false}>
+      <div className="settings-row-notice"><InlineNotice variant="bar" tone="info" live="off" title="New address saved">Until you quit and reopen HQ, it uses and checks the previous address. Edits that were not sent yet stay with that address.</InlineNotice></div>
+    </Presence>
     <FailureNotice failure={failure} onDismiss={() => actions.dismiss(domain)} />
     <Disclosure open={form.open} id={`address-form-${domain}`} label={`Change ${name} address`}>
       <form className="settings-form" onKeyDown={closeOnEscape(form.close)} onSubmit={event => { event.preventDefault(); void save(); }}>
@@ -104,7 +107,7 @@ function DomainRow({ domain, config, selected, actions }: { domain: ServiceDomai
 export function ServicesPanel({ headingId, config, selected }: { headingId: string; config?: ServiceConfigTransport; selected: ServiceDomain | null }) {
   const actions = useSettingsActions();
   return <>
-    <SettingsHeading id={headingId} title="Social & Work">Check a saved address or connect Social and Planner. Reload HQ after saving a new address.</SettingsHeading>
+    <SettingsHeading id={headingId} title="Social & Work">Check a saved address or connect Social and Planner. Quit and reopen HQ after saving a new address.</SettingsHeading>
     <Presence show={!config} motion="collapse" initial={false}>
       <InlineNotice variant="bar" tone="warning" live="off" title={NO_CONFIG} />
     </Presence>

@@ -1,6 +1,6 @@
 import {
-  checkDraft, draftFields, FEATURE_HQ_REFERENCES, isDirty, portErrorNotice, SLOT_MESSAGES, workspaceSnapshot,
-  type Draft, type DraftEditor, type DraftFields, type PortError, type SocialSession, type SocialWorkspacePort,
+  isDirty, portErrorNotice, sameStoredFields, SLOT_MESSAGES, workspaceSnapshot,
+  type Draft, type DraftEditor, type DraftFields, type PortError, type SaveAttempt, type SocialSession, type SocialWorkspacePort,
 } from '../core';
 import type { SaveState } from '@hq/ui';
 
@@ -48,49 +48,55 @@ export function saveStateOf(editor: DraftEditor): SaveState {
   return isDirty(editor) ? 'unsaved' : 'saved';
 }
 
-export function sameStoredFields(draft: Draft, fields: DraftFields, features: readonly string[]): boolean {
-  const checked = checkDraft(fields, { features });
-  if (!checked.ok) return false;
-  const actual = checkDraft(draftFields(draft), { features });
-  return actual.ok && JSON.stringify(actual.value.fields) === JSON.stringify(checked.value.fields)
-    && (!features.includes(FEATURE_HQ_REFERENCES) || JSON.stringify(draft.links ?? []) === JSON.stringify(checked.value.links ?? []));
-}
-
 export type Reconciliation =
   /** The save happened; the editor now rests on the stored copy. */
   | { readonly kind: 'applied'; readonly draft: Draft }
   /** The stored copy is unchanged; saving again is safe and is the user's choice. */
   | { readonly kind: 'not-applied' }
+  /** A new draft is not in the library. It may still arrive, so saving again can leave two; that is the user's choice. */
+  | { readonly kind: 'not-seen' }
   /** Someone else's change is stored; treat as a conflict. */
   | { readonly kind: 'changed' }
   /** A new draft whose text now exists in the library; it may be the lost save, but that is not proved. */
   | { readonly kind: 'possible-match'; readonly drafts: readonly Draft[] }
   | { readonly kind: 'unavailable' };
 
+/** The earlier create or copy that would have left exactly this draft. */
+function madeBy(editor: DraftEditor, draft: Draft, features: readonly string[]): SaveAttempt | undefined {
+  return editor.attempts?.find((attempt) => attempt.kind !== 'update' && !attempt.known.includes(draft.id) && sameStoredFields(draft, attempt.fields, features));
+}
+
 /**
- * Reconciles a save whose result is unknown by reading the workspace once. It never saves:
- * any further save is a separate explicit user action.
+ * Reconciles a save whose result is unknown by reading the workspace once and comparing it with what was sent. Text
+ * typed since, also during the read, stays in the editor. It never saves: any further save is a separate explicit
+ * user action.
  */
 export async function reconcileUnknownSave(session: SocialSession, port: SocialWorkspacePort, key: string): Promise<Reconciliation> {
-  const editor = session.getState().editors[key];
-  if (!editor) return { kind: 'unavailable' };
   await session.load(port);
   const load = session.getState().workspace;
-  const snapshot = workspaceSnapshot(load);
-  if (load.status !== 'ready' || !snapshot) return { kind: 'unavailable' };
-  if (!editor.base) {
-    const drafts = snapshot.content.filter((draft) => sameStoredFields(draft, editor.fields, snapshot.features));
-    return drafts.length ? { kind: 'possible-match', drafts } : { kind: 'not-applied' };
-  }
-  const latest = snapshot.content.find((draft) => draft.id === editor.base!.id);
-  if (!latest) return { kind: 'changed' };
-  if (latest.version === editor.base.version) return { kind: 'not-applied' };
-  if (latest.version === editor.base.version + 1 && sameStoredFields(latest, editor.fields, snapshot.features)) {
-    session.closeEditor(key);
-    session.openEditor(key, latest);
-    return { kind: 'applied', draft: latest };
-  }
-  return { kind: 'changed' };
+  const editor = session.getState().editors[key];
+  const last = editor?.attempts?.at(-1);
+  if (load.status !== 'ready' || !editor || !last) return { kind: 'unavailable' };
+  const { content, features } = load.snapshot;
+  const drafts = content.filter((draft) => madeBy(editor, draft, features));
+  if (drafts.length) return { kind: 'possible-match', drafts };
+  if (last.kind !== 'update' || !last.base) return { kind: 'not-seen' };
+  const { id, version } = last.base;
+  const latest = content.find((draft) => draft.id === id);
+  if (latest?.version === version) return { kind: 'not-applied' };
+  const stored = latest?.version === version + 1
+    ? editor.attempts!.find((attempt) => attempt.kind === 'update' && attempt.base?.version === version && sameStoredFields(latest, attempt.fields, features))
+    : undefined;
+  if (!latest || !stored || !session.adoptSaved(key, latest, stored.fields)) return { kind: 'changed' };
+  return { kind: 'applied', draft: latest };
+}
+
+/** Moves the text of a new draft or copy, with anything typed since it was sent, onto the stored draft it had made. */
+export function moveToStored(session: SocialSession, key: string, draft: Draft): boolean {
+  const { editors, workspace } = session.getState();
+  const editor = editors[key];
+  const sent = editor && madeBy(editor, draft, workspaceSnapshot(workspace)?.features ?? []);
+  return !!sent && session.adoptSaved(key, draft, sent.fields, draft.id);
 }
 
 /** Maps a validation message to the field it names, for `aria-invalid`. */

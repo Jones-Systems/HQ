@@ -130,6 +130,10 @@ class ContractContent(unittest.TestCase):
         self.assertEqual((cleared['links'], cleared['planning_slot']), ([], None))
         self.assertEqual(len(created['links']), 1)
 
+    def test_a_new_draft_asked_for_again_is_the_same_draft(self):
+        first, again = (self.captured[name]['response']['body'] for name in ('22-draft-create-with-request-id.json', '23-draft-create-asked-again.json'))
+        self.assertEqual(again, first)
+
 
 if __name__ == '__main__':
     unittest.main()

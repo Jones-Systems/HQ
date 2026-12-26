@@ -15,7 +15,10 @@ const onEscape = (close: () => void) => (event: KeyboardEvent) => {
   close();
 };
 
-const unsaved = 'Nothing was saved. What you typed is still in the form.';
+const kept = 'What you typed is still in the form.';
+/** Why a form is still open. It only says nothing was saved when that is known. */
+const failure = (result: { readonly error: string; readonly unconfirmed?: true }, unchanged = ''): string =>
+  `${result.error}. ${result.unconfirmed ? '' : `${unchanged}Nothing was saved. `}${kept}`;
 
 /** Inline "New project" form. Enter creates, Escape cancels; the new project opens as soon as it exists. */
 export function NewProjectForm({ controller, onClose }: { controller: ProjectsController; onClose: () => void }) {
@@ -38,7 +41,7 @@ export function NewProjectForm({ controller, onClose }: { controller: ProjectsCo
         toast.success(`Created “${trimmed}”`, { description: 'The project is open. Add a view to start collecting versions.' });
         onClose();
       } else {
-        toast.error(`Couldn't create “${trimmed}”`, { description: `${result.error}. ${unsaved}` });
+        toast.error(`Couldn't create “${trimmed}”`, { description: failure(result) });
       }
     });
   };
@@ -77,7 +80,7 @@ export function AddViewForm({ controller, onClose, onAdded }: {
     void run(async () => {
       const result = await controller.addView(trimmed, kind);
       if (!result.ok) {
-        toast.error(`Couldn't add “${trimmed}”`, { description: `${result.error}. ${unsaved}` });
+        toast.error(`Couldn't add “${trimmed}”`, { description: failure(result) });
         return;
       }
       const active = controller.getSnapshot().active;
@@ -138,7 +141,7 @@ export function AddVersionForm({ controller, content, defaultView, onClose, onAd
         viewId: target.id, label: trimmed, origin: 'owner-created', capture: { route: route.trim(), viewport },
       });
       if (!result.ok) {
-        toast.error(`Couldn't add “${trimmed}”`, { description: `${result.error}. Earlier versions are unchanged. ${unsaved}` });
+        toast.error(`Couldn't add “${trimmed}”`, { description: failure(result, 'Earlier versions are unchanged. ') });
         return;
       }
       toast.success(`Added “${trimmed}” to ${target.title}`, { description: 'Versions are immutable. Earlier ones are unchanged.' });

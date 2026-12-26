@@ -214,6 +214,19 @@ describe('timed calendar patches and layout', () => {
     expect(gridDatePatch(item, entry, '2026-03-29', 90, 'Europe/London')).toBeNull();
   });
 
+  it('keeps a block on the grid when the clocks go back during it', () => {
+    const item = byId('ex-library');
+    const date = { ...item.dates[0]!, value: '2026-11-01' };
+    // 1:45 a.m. New York plus the estimated 30 minutes is 1:15 a.m. on the second pass; the same instants stored in UTC match.
+    const startOnly = { ...date, time: '01:45', end_time: null };
+    const fromUtc = { ...date, time: '05:45', end_time: '06:15', tz: 'UTC' };
+    const wholeHour = { ...date, time: '05:15', end_time: '06:15', tz: 'UTC' };
+    const shown = (entry: typeof startOnly | typeof fromUtc) => layoutTimedEntries([{ item, entry }], '2026-11-01', 'America/New_York');
+    expect(shown(startOnly)).toMatchObject([{ start: 105, end: 135 }]);
+    expect(shown(fromUtc)).toMatchObject([{ start: 105, end: 135 }]);
+    expect(shown(wholeHour)).toMatchObject([{ start: 75, end: 135 }]);
+  });
+
   it('splits a display-midnight crossing into clipped pieces without changing the stored date', () => {
     const item = byId('ex-library');
     const entry = { ...item.dates[0]!, time: '18:30', end_time: '20:30' };

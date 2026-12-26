@@ -32,6 +32,16 @@ class Persistence(ServiceTestCase):
         self.assertEqual(self.get(f'/api/runs/{failed["id"]}').json, failed)
         self.assertEqual(self.get(f'/api/runs/{succeeded["id"]}').json, succeeded)
 
+    def test_a_repeated_request_is_recognised_after_a_restart_and_an_older_service_can_still_open_the_data(self):
+        request = {'title': 'Only once', 'request_id': 'a' * 32}
+        first = self.post('/api/content', request).json
+        brand = self.post('/api/brands', {'name': 'Only once', 'request_id': 'a' * 32}).json
+        self.restart()
+        self.assertEqual(self.post('/api/content', request).json, first)
+        self.assertEqual(self.post('/api/brands', {'name': 'Only once', 'request_id': 'a' * 32}).json, brand)
+        self.assertEqual(self.get('/api/workspace').json['content'], [first])
+        self.assertEqual(self.service.store.schema_version, 2)
+
     def test_versions_continue_from_where_they_were(self):
         draft = self.harness.save(title='One')
         self.harness.save(title='Two', id=draft['id'], version=1)

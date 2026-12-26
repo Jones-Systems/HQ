@@ -22,7 +22,8 @@ export function createMcpClient(options: { base: string; token: () => Promise<st
       headers: { authorization: `Bearer ${await options.token()}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-03-26', ...(session ? { 'mcp-session-id': session } : {}) },
       body: JSON.stringify({ jsonrpc: '2.0', ...(notify ? {} : { id }), method, params }) });
     if (response.status === 401) { options.unauthorized(); await response.body?.cancel(); throw Error('needs-authorization'); }
-    if (!response.ok) { await response.body?.cancel(); throw Error('MCP response unavailable'); }
+    // The receiver may have restarted and forgotten this session: the next call starts a new one.
+    if (!response.ok) { ready = undefined; await response.body?.cancel(); throw Error('MCP response unavailable'); }
     session = response.headers.get('mcp-session-id') ?? session;
     if (notify) { await response.body?.cancel(); return null; }
     const text = await boundedResponse(response);
@@ -33,7 +34,13 @@ export function createMcpClient(options: { base: string; token: () => Promise<st
     return message.result;
   }
   async function initialize() {
-    ready ??= rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'hq-design', version: '1' } }).then(() => rpc('notifications/initialized', {}, true)).then(() => {});
+    if (!ready) {
+      session = null;
+      const attempt = rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'hq-design', version: '1' } }).then(() => rpc('notifications/initialized', {}, true)).then(() => {});
+      ready = attempt;
+      // A failed connection is not remembered, or no later call could ever succeed.
+      attempt.catch(() => { if (ready === attempt) ready = undefined; });
+    }
     await ready;
   }
   return { async inspect(read) {

@@ -12,6 +12,7 @@ import { RunIdFact } from './RunId';
 import { RunStepper } from './RunStepper';
 import { WAITS_HERE, WAITS_HERE_DETAIL, openSocialSetup } from './setup';
 import { StartDraft } from './StartDraft';
+import { recordRun } from './state';
 
 export { ResultView } from './ResultView';
 
@@ -66,6 +67,8 @@ export function RunReceipt({ runId, initial, readNow = false, headerEnd }: {
       load: (id) => port.run(id),
       onRecord: (run) => {
         setObservation({ run, readError: null });
+        // The tool's page opens from its kept attempt, so keep that as new as what was read here.
+        recordRun(session, run.tool, run);
         if (!isActiveRun(run) && wasActive.current) announceFinish(run);
         wasActive.current = isActiveRun(run);
         if (!isActiveRun(run) && !refreshed.current) {

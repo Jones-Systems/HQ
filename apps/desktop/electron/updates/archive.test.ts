@@ -1,11 +1,13 @@
 import { afterAll, expect, it } from 'vitest';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { archivePath, extractArchive, inspectArchive } from './archive.js';
 import { manifest, zip } from './fixtures.test-support.js';
 
+const packager = createRequire(import.meta.url)('../../../../tools/updater/packaging/package.cjs') as { markArchiveNames(path: string): void };
 const tmpBase = realpath(tmpdir());
 const roots: string[] = [];
 afterAll(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))); });
@@ -21,6 +23,14 @@ it.concurrent('extracts regular files and internal framework symlinks with exact
   const bundle = await extractArchive(f.path, join(f.root, 'extracted'), f.value, new AbortController().signal);
   expect(await readFile(join(bundle, 'Contents/Frameworks/A/Versions/Current/file'), 'utf8')).toBe('one');
   expect(await realpath(join(bundle, 'Contents/Frameworks/A/Versions/Current'))).toBe(join(bundle, 'Contents/Frameworks/A/Versions/A'));
+});
+it.concurrent('reads the accented file names of a release once the packager has marked them', async () => {
+  const f = await fixture([{ name: 'HQ.app/Ünï café.md', content: 'one' }, { name: 'HQ.app/file', content: 'two' }]);
+  // As macOS zip leaves them: UTF-8 bytes without the flag that says so.
+  await expect(inspectArchive(f.path, f.value)).rejects.toMatchObject({ code: 'integrity' });
+  packager.markArchiveNames(f.path);
+  const bundle = await extractArchive(f.path, join(f.root, 'extracted'), f.value, new AbortController().signal);
+  expect(await readFile(join(bundle, 'Ünï café.md'), 'utf8')).toBe('one');
 });
 it.concurrent('rejects traversal, alternate roots, control characters and macOS case aliases', async () => {
   for (const path of ['HQ.app/../outside', '/HQ.app/file', 'Other.app/file', 'HQ.app/a\\b', 'HQ.app/a\u0000b', 'HQ.app/./file']) expect(() => archivePath(path)).toThrow('integrity');
