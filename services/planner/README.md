@@ -184,6 +184,10 @@ Any insertion failure rolls back the whole batch. `dry_run: true` returns
 history or a request record. The body limit remains 256 KiB; oversized bodies
 return 413.
 
+When a write renumbers existing items to make room at the edge of a column, its
+response includes `positions_rebalanced: true`. Fetch `/api/state` to get the
+updated positions of the other items.
+
 Mutation request IDs use `X-Request-Id` and match `[A-Za-z0-9-]{8,64}`. Any
 other value, an empty one included, is refused with 400 `bad_request_id`.
 While retained, the same ID and exact method/path/body bytes return the original

@@ -11,8 +11,8 @@ Concurrency and durability contract:
   retained response can be recovered; a different body under a known id is
   rejected. Unknown outcomes use replay_request to check the eviction floor
   before any resend, under this single-process store lock.
-- Replacement imports write a full backup file before the transaction starts
-  and abort if the backup cannot be written.
+- Replacement imports write a full backup under the transaction's write lock
+  before changing any rows, and abort if the backup cannot be written.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ import os
 import re
 import sqlite3
 import threading
+from collections import Counter
 from pathlib import Path
 
 from . import examples as _examples
@@ -51,6 +52,11 @@ HISTORY_ACTIONS = ("created", "updated", "moved", "reordered", "archived", "rest
                    "reviewed", "imported")
 BACKUP_RE = re.compile(r"backup-\d{8}T\d{6}Z(?:-(\d{1,3}))?\.json")
 MAX_BACKUP_BYTES = 50 * 1024 * 1024
+_SQLITE_MAX_INTEGER = 2**63 - 1
+_SQLITE_MIN_INTEGER = -_SQLITE_MAX_INTEGER - 1
+_JS_MAX_SAFE_INTEGER = 2**53 - 1
+_JS_MIN_SAFE_INTEGER = -_JS_MAX_SAFE_INTEGER
+_BACKUP_COUNTER_WIDTH = len(str(_JS_MAX_SAFE_INTEGER))
 _ENUM_FIELDS = ("title", "kind", "status", "motivation", "horizon", "priority", "area")
 _JSON_FIELDS = {"next_steps": "next_steps", "references": "refs", "dates": "dates"}
 
@@ -69,6 +75,25 @@ class StoreError(Exception):
         return {"error": self.code, "message": self.message, **self.extra}
 
 
+class _MutationCursor(sqlite3.Cursor):
+    def __init__(self, connection: sqlite3.Connection):
+        super().__init__(connection)
+        self.renumbered_positions = False
+
+
+def _next_revision(revision: int) -> int:
+    if not isinstance(revision, int) or isinstance(revision, bool) or revision >= _JS_MAX_SAFE_INTEGER:
+        raise StoreError(500, "counter_exhausted", "The item revision cannot be incremented.")
+    return revision + 1
+
+
+def _next_state_version(version: int) -> int:
+    next_version = version + 1
+    if next_version > _JS_MAX_SAFE_INTEGER:
+        raise StoreError(500, "counter_exhausted", "The workspace version cannot be incremented.")
+    return next_version
+
+
 def _strict_json(value: object) -> bool:
     """True if ``value`` can be served again as JSON: no NaN or Infinity, which a
     browser refuses to parse, and no lone surrogate, which cannot be encoded."""
@@ -82,6 +107,65 @@ def _strict_json(value: object) -> bool:
 def utc_now() -> str:
     now = _dt.datetime.now(_dt.timezone.utc)
     return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
+
+
+def _export_data(state_version: int, settings: dict, items: list[dict], history: list[dict],
+                 *, exported_at: str) -> dict:
+    return {"format": EXPORT_FORMAT, "version": EXPORT_VERSION, "exported_at": exported_at,
+            "state_version": state_version, "settings": settings, "items": items, "history": history}
+
+
+def _encode_backup(data: dict, size_error: str) -> bytes:
+    items = data["items"]
+    state_version = data["state_version"]
+    if (type(state_version) is not int or not 0 <= state_version <= _JS_MAX_SAFE_INTEGER
+            or any(type(item["revision"]) is not int or not 1 <= item["revision"] <= _JS_MAX_SAFE_INTEGER
+                   or type(item["position"]) is not int
+                   or not _SQLITE_MIN_INTEGER <= item["position"] <= _SQLITE_MAX_INTEGER
+                   for item in items)):
+        raise StoreError(500, "backup_failed", "The current workspace contains an out-of-range counter "
+                         "and cannot be safely backed up. Nothing was replaced.")
+
+    encoded = json.dumps(data, indent=1).encode("utf-8")
+    size = len(encoded)
+    if any(not _JS_MIN_SAFE_INTEGER <= item["position"] <= _JS_MAX_SAFE_INTEGER for item in items):
+        # Legacy positions can grow when the affected columns are renumbered on restore.
+        renumbered = [dict(item) for item in items]
+        _renumber_unsafe_positions(renumbered)
+        renumbered_size = len(json.dumps(dict(data, items=renumbered), indent=1).encode("utf-8"))
+        size = max(size, renumbered_size)
+
+    # Reserve the full safe-integer widths so later counter increments fit on undo.
+    headroom = max(0, _BACKUP_COUNTER_WIDTH - len(str(state_version)))
+    headroom += sum(max(0, _BACKUP_COUNTER_WIDTH - len(str(item["revision"]))) for item in items)
+    if size + headroom > MAX_BACKUP_BYTES:
+        raise StoreError(500, "backup_failed", size_error)
+    return encoded
+
+
+def _retained_import_history(history: list[dict]) -> list[dict]:
+    # Match _trim_history by keeping the last insertions for each item.
+    retained = []
+    counts: dict[str, int] = {}
+    for entry in reversed(history):
+        item_id = entry["item_id"]
+        count = counts.get(item_id, 0)
+        if count < MAX_HISTORY_PER_ITEM:
+            retained.append(entry)
+            counts[item_id] = count + 1
+    retained.reverse()
+    return retained
+
+
+def _renumber_unsafe_positions(items: list[dict]) -> None:
+    columns = {item["status"] for item in items
+               if not _JS_MIN_SAFE_INTEGER <= item["position"] <= _JS_MAX_SAFE_INTEGER}
+    for status in columns:
+        # Match the database's _ORDER, including the tie breakers.
+        column = sorted((item for item in items if item["status"] == status),
+                        key=lambda item: (item["position"], item["created_at"], item["id"]))
+        for index, item in enumerate(column, start=1):
+            item["position"] = index * POSITION_STEP
 
 
 _SCHEMA = """
@@ -258,15 +342,21 @@ class Store:
 
         def apply(cur):
             # Insert from the end so each status retains input order at its top.
-            items = [self._insert_item(cur, fields) for fields in reversed(values)]
+            # Reserve the remaining positions so earlier results keep their positions.
+            remaining = Counter(fields["status"] for fields in values)
+            items = []
+            for fields in reversed(values):
+                status = fields["status"]
+                items.append(self._insert_item(cur, fields, count=remaining[status]))
+                remaining[status] -= 1
             return 201, {"items": list(reversed(items))}
 
         return self._mutate(request_id, fingerprint, apply)
 
-    def _insert_item(self, cur, values: dict) -> dict:
+    def _insert_item(self, cur, values: dict, *, count: int = 1) -> dict:
         now = utc_now()
         item_id = new_id()
-        position = self._edge_position(cur, values["status"], top=True)
+        position = self._edge_position(cur, values["status"], top=True, count=count)
         cur.execute(
             """INSERT INTO items (id, revision, title, kind, status, motivation, horizon,
                priority, area, notes, next_steps, refs, dates, position, is_example,
@@ -296,6 +386,7 @@ class Store:
                         changes[key] = [old, new]
             if not fields:
                 return 200, {"item": current, "changed": []}
+            next_revision = _next_revision(current["revision"])
             sets, params = [], []
             for key in fields:
                 column = _JSON_FIELDS.get(key, key)
@@ -306,8 +397,8 @@ class Store:
                 sets.append("position=?")
                 params.append(self._edge_position(cur, values["status"], top=True))
             now = utc_now()
-            sets += ["revision=revision+1", "updated_at=?"]
-            params += [now, item_id]
+            sets += ["revision=?", "updated_at=?"]
+            params += [next_revision, now, item_id]
             cur.execute(f"UPDATE items SET {', '.join(sets)} WHERE id=?", params)
             detail = {"fields": fields, "changes": changes}
             if "dates" in fields:
@@ -350,11 +441,12 @@ class Store:
             ids.insert(index, item_id)
             if status == current["status"] and old_ids == ids:
                 return 200, {"item": current, "changed": []}
+            next_revision = _next_revision(current["revision"])
             for i, other in enumerate(ids):
                 cur.execute("UPDATE items SET position=? WHERE id=?", ((i + 1) * POSITION_STEP, other))
             now = utc_now()
-            cur.execute("UPDATE items SET status=?, revision=revision+1, updated_at=? WHERE id=?",
-                        (status, now, item_id))
+            cur.execute("UPDATE items SET status=?, revision=?, updated_at=? WHERE id=?",
+                        (status, next_revision, now, item_id))
             if status != current["status"]:
                 self._log(cur, item_id, "moved", {"fields": ["status"],
                                                    "changes": {"status": [current["status"], status]}})
@@ -370,9 +462,10 @@ class Store:
             current = self._guard(cur, item_id, revision)
             if bool(current["archived_at"]) == archived:
                 return 200, {"item": current, "changed": []}
+            next_revision = _next_revision(current["revision"])
             now = utc_now()
-            cur.execute("UPDATE items SET archived_at=?, revision=revision+1, updated_at=? WHERE id=?",
-                        (now if archived else None, now, item_id))
+            cur.execute("UPDATE items SET archived_at=?, revision=?, updated_at=? WHERE id=?",
+                        (now if archived else None, next_revision, now, item_id))
             self._log(cur, item_id, "archived" if archived else "restored", {"fields": ["archived"], "changes": {}})
             return 200, {"item": self._load(cur, item_id), "changed": ["archived"]}
 
@@ -381,9 +474,10 @@ class Store:
     def mark_reviewed(self, item_id: str, revision: object, request_id: str | None = None,
                       fingerprint: str = "") -> tuple:
         def apply(cur):
-            self._guard(cur, item_id, revision)
+            current = self._guard(cur, item_id, revision)
+            next_revision = _next_revision(current["revision"])
             now = utc_now()
-            cur.execute("UPDATE items SET reviewed_at=?, revision=revision+1 WHERE id=?", (now, item_id))
+            cur.execute("UPDATE items SET reviewed_at=?, revision=? WHERE id=?", (now, next_revision, item_id))
             self._log(cur, item_id, "reviewed", {"fields": [], "changes": {}})
             return 200, {"item": self._load(cur, item_id), "changed": ["reviewed_at"]}
 
@@ -438,18 +532,18 @@ class Store:
 
     def export(self) -> dict:
         with self._lock:
-            rows = self._conn.execute(f"SELECT * FROM items {_ORDER}").fetchall()
-            history = self._conn.execute("SELECT item_id, at, action, detail FROM history ORDER BY id").fetchall()
-            return {
-                "format": EXPORT_FORMAT,
-                "version": EXPORT_VERSION,
-                "exported_at": utc_now(),
-                "state_version": self._version(self._conn),
-                "settings": self._settings(self._conn),
-                "items": [self._row_to_item(r, derived=False) for r in rows],
-                "history": [{"item_id": h["item_id"], "at": h["at"], "action": h["action"],
-                             "detail": json.loads(h["detail"])} for h in history],
-            }
+            return self._export(self._conn)
+
+    def _export(self, conn) -> dict:
+        rows = conn.execute(f"SELECT * FROM items {_ORDER}").fetchall()
+        history = conn.execute("SELECT item_id, at, action, detail FROM history ORDER BY id").fetchall()
+        return _export_data(
+            self._version(conn), self._settings(conn),
+            [self._row_to_item(r, derived=False) for r in rows],
+            [{"item_id": h["item_id"], "at": h["at"], "action": h["action"],
+              "detail": json.loads(h["detail"])} for h in history],
+            exported_at=utc_now(),
+        )
 
     def export_markdown(self) -> str:
         data = self.export()
@@ -488,54 +582,97 @@ class Store:
 
     def import_data(self, data: object, mode: object, confirm: object = None,
                     request_id: str | None = None, fingerprint: str = "") -> tuple:
+        return self._import_data(data, mode, confirm, request_id, fingerprint)
+
+    def _import_data(self, data: object, mode: object, confirm: object,
+                     request_id: str | None, fingerprint: str, *, from_backup: bool = False) -> tuple:
         if mode not in ("merge", "replace"):
             raise StoreError(400, "invalid", "mode must be merge or replace.")
         if mode == "replace" and confirm != "replace":
             raise StoreError(400, "confirmation_required",
                              "Replacing all items requires explicit confirmation.")
-        items, history, settings = self._validate_import(data)
-        with self._lock:
-            replay = self._replay(self._conn, request_id, fingerprint)
-            if replay is not None:
-                return replay
-            backup = self._write_backup() if mode == "replace" else None
+        if request_id:
+            # Retained successful imports can predate the current validation rules.
+            with self._lock:
+                replay = self._replay(self._conn, request_id, fingerprint, reject_mismatch=False)
+                if replay is not None:
+                    return replay
+        items, history, settings = self._validate_import(data, from_backup=from_backup)
+        if mode == "replace":
+            history = _retained_import_history(history)
+        workspace = "The restored workspace" if from_backup else "The replacement workspace"
+        counter_error = f"{workspace} would exhaust a counter. Nothing was replaced."
 
-            def apply(cur):
-                if mode == "replace":
-                    # A surviving id must not return to an older revision, or a writer still
-                    # holding that revision would pass _guard and overwrite the restored item.
-                    current = dict(cur.execute("SELECT id, revision FROM items").fetchall())
-                    to_insert = [dict(i, revision=max(i["revision"], current[i["id"]]) + 1)
-                                 if i["id"] in current else i for i in items]
-                    cur.execute("DELETE FROM history")
-                    cur.execute("DELETE FROM items")
-                    if settings is not None:
-                        cur.execute("DELETE FROM settings")
-                        for key, value in settings.items():
-                            cur.execute("INSERT INTO settings VALUES (?, ?)", (key, json.dumps(value)))
-                else:
-                    existing = {r["id"] for r in cur.execute("SELECT id FROM items")}
-                    to_insert = [i for i in items if i["id"] not in existing]
-                    edges = {}
-                    for item in to_insert:
-                        if item["status"] not in edges:
-                            edges[item["status"]] = self._edge_position(cur, item["status"], top=False)
-                        else:
-                            edges[item["status"]] += POSITION_STEP
-                        item["position"] = edges[item["status"]]
-                inserted = {i["id"] for i in to_insert}
+        def apply(cur):
+            backup = None
+            if mode == "replace":
+                current = self._export(cur)
+                backup_data = _encode_backup(current,
+                                             "The safety backup would exceed the size limit. Nothing was replaced.")
+                # An external replacement reserves one safe counter increment for undo.
+                counter_limit = _JS_MAX_SAFE_INTEGER if from_backup else _JS_MAX_SAFE_INTEGER - 1
+                version = current["state_version"] + 1
+                if version > counter_limit:
+                    raise StoreError(500, "backup_failed", counter_error)
+                # A surviving id must not return to an older revision, or a writer still
+                # holding that revision would pass _guard and overwrite the restored item.
+                current_revisions = {item["id"]: item["revision"] for item in current["items"]}
+                to_insert = []
+                for item in items:
+                    previous_revision = current_revisions.get(item["id"])
+                    if previous_revision is not None:
+                        revision = max(item["revision"], previous_revision) + 1
+                        if revision > counter_limit:
+                            raise StoreError(500, "backup_failed", counter_error)
+                        item = dict(item, revision=revision)
+                    to_insert.append(item)
+                if from_backup:
+                    _renumber_unsafe_positions(to_insert)
+                effective_settings = current["settings"] if settings is None else settings
+                # The size estimate only needs a timestamp with the width of utc_now().
+                projected = _export_data(version, effective_settings, to_insert, history,
+                                         exported_at="2000-01-01T00:00:00.000Z")
+                _encode_backup(projected,
+                               f"{workspace} would exceed the safety backup size limit. Nothing was replaced.")
+                backup = self._write_backup(backup_data)
+                cur.execute("DELETE FROM history")
+                cur.execute("DELETE FROM items")
+                if settings is not None:
+                    cur.execute("DELETE FROM settings")
+                    for key, value in settings.items():
+                        cur.execute("INSERT INTO settings VALUES (?, ?)", (key, json.dumps(value)))
+            else:
+                existing = {r["id"] for r in cur.execute("SELECT id FROM items")}
+                to_insert = [i for i in items if i["id"] not in existing]
+                counts = Counter(item["status"] for item in to_insert)
+                edges = {}
                 for item in to_insert:
-                    self._insert_full(cur, item)
-                for entry in history:
-                    if entry["item_id"] in inserted:
-                        cur.execute("INSERT INTO history (item_id, at, action, detail) VALUES (?,?,?,?)",
-                                    (entry["item_id"], entry["at"], entry["action"], json.dumps(entry["detail"])))
+                    status = item["status"]
+                    if status not in edges:
+                        edges[status] = self._edge_position(cur, status, top=False, count=counts[status])
+                    else:
+                        edges[status] += POSITION_STEP
+                    item["position"] = edges[status]
+            inserted = {i["id"] for i in to_insert}
+            for item in to_insert:
+                self._insert_full(cur, item)
+            for entry in history:
+                if entry["item_id"] in inserted:
+                    cur.execute("INSERT INTO history (item_id, at, action, detail) VALUES (?,?,?,?)",
+                                (entry["item_id"], entry["at"], entry["action"], json.dumps(entry["detail"])))
+            if mode == "merge":
                 for item_id in {entry["item_id"] for entry in history} & inserted:
                     self._trim_history(cur, item_id)
-                return 200, {"mode": mode, "imported": len(to_insert),
-                             "skipped": len(items) - len(to_insert), "backup": backup}
+            return 200, {"mode": mode, "imported": len(to_insert),
+                         "skipped": len(items) - len(to_insert), "backup": backup}
 
+        try:
             return self._mutate(request_id, fingerprint, apply)
+        except StoreError as exc:
+            # The workspace may already be at the limit when _mutate checks it.
+            if mode == "replace" and exc.code == "counter_exhausted":
+                raise StoreError(500, "backup_failed", counter_error) from exc
+            raise
 
     def list_backups(self) -> list[dict]:
         if not self.backup_dir.is_dir():
@@ -556,22 +693,29 @@ class Store:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             raise StoreError(422, "invalid_backup", "That backup could not be read.") from None
-        return self.import_data(data, "replace", confirm, request_id, fingerprint)
+        # The byte limit bounds local backups, which can hold more items than a single upload.
+        return self._import_data(data, "replace", confirm, request_id, fingerprint, from_backup=True)
 
     # --------------------------------------------------------------- helpers
 
     def _mutate(self, request_id, fingerprint, apply) -> tuple:
         """Run ``apply`` atomically; returns (status, payload, replayed)."""
         with self._lock:
-            replay = self._replay(self._conn, request_id, fingerprint)
-            if replay is not None:
-                return replay
-            cur = self._conn.cursor()
+            cur = self._conn.cursor(factory=_MutationCursor)
             cur.execute("BEGIN IMMEDIATE")
             try:
+                # A second connection may have used this request ID before we took the lock.
+                replay = self._replay(cur, request_id, fingerprint)
+                if replay is not None:
+                    self._rollback()
+                    return replay
+                next_version = _next_state_version(self._version(cur))
                 status, payload = apply(cur)
-                cur.execute("UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='state_version'")
-                payload["state_version"] = self._version(cur)
+                cur.execute("UPDATE meta SET value=? WHERE key='state_version'", (str(next_version),))
+                payload["state_version"] = next_version
+                if cur.renumbered_positions:
+                    # Clients need to reload the positions of items missing from the response.
+                    payload["positions_rebalanced"] = True
                 if request_id:
                     cur.execute("INSERT INTO requests VALUES (?,?,?,?,?)",
                                 (request_id, fingerprint, status, json.dumps(payload), utc_now()))
@@ -622,7 +766,7 @@ class Store:
             return 200, {"outcome": "replayed" if replayed else "applied_now",
                          "status": status, "response": response}, replayed
 
-    def _replay(self, conn, request_id, fingerprint):
+    def _replay(self, conn, request_id, fingerprint, *, reject_mismatch: bool = True):
         if not request_id:
             return None
         row = conn.execute("SELECT fingerprint, status, response FROM requests WHERE request_id=?",
@@ -630,7 +774,9 @@ class Store:
         if row is None:
             return None
         if row["fingerprint"] != fingerprint:
-            raise StoreError(422, "request_id_reused", "This request id was already used for a different change.")
+            if reject_mismatch:
+                raise StoreError(422, "request_id_reused", "This request id was already used for a different change.")
+            return None
         return row["status"], json.loads(row["response"]), True
 
     def _guard(self, cur, item_id: str, revision: object) -> dict:
@@ -640,7 +786,7 @@ class Store:
         if row is None:
             raise StoreError(404, "not_found", "That item does not exist.")
         current = self._row_to_item(row)
-        if row["revision"] != revision:
+        if type(row["revision"]) is not int or row["revision"] != revision:
             raise StoreError(409, "revision_conflict",
                              "This item changed since you loaded it.", current=current)
         return current
@@ -648,12 +794,23 @@ class Store:
     def _load(self, cur, item_id: str, derived: bool = True) -> dict:
         return self._row_to_item(cur.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone(), derived)
 
-    def _edge_position(self, cur, status: str, *, top: bool) -> int:
+    def _edge_position(self, cur: _MutationCursor, status: str, *, top: bool, count: int = 1) -> int:
         fn = "MIN" if top else "MAX"
-        row = cur.execute(f"SELECT {fn}(position) AS p FROM items WHERE status=?", (status,)).fetchone()
-        if row["p"] is None:
+        position = cur.execute(f"SELECT {fn}(position) FROM items WHERE status=?", (status,)).fetchone()[0]
+        if position is None:
             return POSITION_STEP
-        return row["p"] - POSITION_STEP if top else row["p"] + POSITION_STEP
+        span = count * POSITION_STEP
+        if top and _JS_MIN_SAFE_INTEGER <= position - span and position <= _JS_MAX_SAFE_INTEGER:
+            return position - POSITION_STEP
+        if not top and _JS_MIN_SAFE_INTEGER <= position and position + span <= _JS_MAX_SAFE_INTEGER:
+            return position + POSITION_STEP
+
+        ids = [row["id"] for row in cur.execute(f"SELECT id FROM items WHERE status=? {_ORDER}", (status,))]
+        first = count + 1 if top else 1
+        for index, item_id in enumerate(ids, start=first):
+            cur.execute("UPDATE items SET position=? WHERE id=?", (index * POSITION_STEP, item_id))
+        cur.renumbered_positions = True
+        return (count if top else len(ids) + 1) * POSITION_STEP
 
     def _log(self, cur, item_id: str, action: str, detail: dict) -> None:
         cur.execute("INSERT INTO history (item_id, at, action, detail) VALUES (?,?,?,?)",
@@ -716,7 +873,7 @@ class Store:
              item["archived_at"], item["reviewed_at"]),
         )
 
-    def _validate_import(self, data: object) -> tuple[list, list, dict | None]:
+    def _validate_import(self, data: object, *, from_backup: bool = False) -> tuple[list, list, dict | None]:
         """Validate a whole export before anything is written."""
         if not isinstance(data, dict):
             raise StoreError(422, "invalid_import", "The file is not a planning export.")
@@ -726,8 +883,11 @@ class Store:
         raw_items = data.get("items")
         if not isinstance(raw_items, list):
             raise StoreError(422, "invalid_import", "The export has no item list.")
-        if len(raw_items) > MAX_IMPORT_ITEMS:
+        if not from_backup and len(raw_items) > MAX_IMPORT_ITEMS:
             raise StoreError(422, "invalid_import", f"Imports are limited to {MAX_IMPORT_ITEMS} items.")
+        # Backups may carry legacy SQLite positions, which are renumbered on restore.
+        min_position = _SQLITE_MIN_INTEGER if from_backup else _JS_MIN_SAFE_INTEGER
+        max_position = _SQLITE_MAX_INTEGER if from_backup else _JS_MAX_SAFE_INTEGER
         problems, items, seen = [], [], set()
         meta_keys = {"id", "revision", "position", "is_example", "created_at", "updated_at",
                      "archived_at", "reviewed_at"}
@@ -752,9 +912,10 @@ class Store:
                 problems.append(f"{label}: missing, malformed or duplicate id.")
                 continue
             revision, position = raw.get("revision"), raw.get("position")
-            if (not isinstance(revision, int) or isinstance(revision, bool) or not 1 <= revision <= 2**53
+            if (not isinstance(revision, int) or isinstance(revision, bool)
+                    or not 1 <= revision <= _JS_MAX_SAFE_INTEGER
                     or not isinstance(position, int) or isinstance(position, bool)
-                    or abs(position) > 2**53):
+                    or not min_position <= position <= max_position):
                 problems.append(f"{label}: revision/position must be whole numbers.")
                 continue
             if not all(is_timestamp(raw.get(k)) for k in ("created_at", "updated_at")):
@@ -797,8 +958,7 @@ class Store:
                              problems=problems[:20])
         return items, history, settings
 
-    def _write_backup(self) -> str:
-        data = json.dumps(self.export(), indent=1).encode("utf-8")
+    def _write_backup(self, data: bytes) -> str:
         self.backup_dir.mkdir(mode=0o700, exist_ok=True)
         stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         name = f"backup-{stamp}.json"

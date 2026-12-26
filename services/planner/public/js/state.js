@@ -83,22 +83,57 @@ function setConnection(value) {
 
 // Counts confirmed writes, so a snapshot read across one can be recognised.
 let writeSeq = 0;
+let loadInFlight = null;
+let queuedLoad = null;
+// A confirmed version can still be missing changes that require a snapshot.
+let refreshPending = false;
+let refreshTimer = null;
 
-export async function load({ quiet = false } = {}) {
+export function load({ quiet = false } = {}) {
+  if (!loadInFlight) {
+    loadInFlight = runLoad({ quiet }).finally(() => {
+      loadInFlight = null;
+    });
+    return loadInFlight;
+  }
+
+  // Keep snapshot reads in order across workspace switches. Concurrent requests
+  // share one follow-up read after the active one settles.
+  refreshPending = true;
+  if (!queuedLoad) {
+    queuedLoad = loadInFlight.then(() => {
+      queuedLoad = null;
+      if (state.inFlight > 0 || state.unconfirmed.length > 0) {
+        scheduleRefresh();
+        return undefined;
+      }
+      return load({ quiet: true });
+    });
+  }
+  return queuedLoad;
+}
+
+async function runLoad({ quiet }) {
   if (!quiet && state.phase !== 'ready') {
     state.phase = 'loading';
     notify();
   }
   const seq = writeSeq;
+  // This read can satisfy a queued refresh. Keep it pending until a snapshot commits.
+  clearTimeout(refreshTimer);
+  refreshTimer = null;
   try {
     const snapshot = await api.state();
-    if (state.phase === 'ready' && (writeSeq !== seq || state.inFlight > 0)) {
-      // The snapshot may predate a write confirmed meanwhile; read again once idle.
-      setConnection('online');
+    if (writeSeq !== seq || state.inFlight > 0 || state.unconfirmed.length > 0) {
+      // The snapshot may predate a write confirmed or queued meanwhile.
+      if (!state.unconfirmed.length) setConnection('online');
       scheduleRefresh();
       return;
     }
     setItems(snapshot.items);
+    if (!queuedLoad) refreshPending = false;
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
     state.settings = snapshot.settings;
     state.version = snapshot.state_version;
     state.phase = 'ready';
@@ -117,20 +152,24 @@ export async function load({ quiet = false } = {}) {
 
 function applyResult(result) {
   writeSeq += 1;
-  if (result && result.item) upsert(result.item);
-  if (result && result.settings) state.settings = result.settings;
-  if (result && typeof result.state_version === 'number') {
+  if (result?.item) upsert(result.item);
+  if (result?.settings) state.settings = result.settings;
+  // Bulk changes advance the version while the local workspace still needs a snapshot.
+  let needsRefresh = (!result?.item && !result?.settings) || Boolean(result?.positions_rebalanced);
+  if (typeof result?.state_version === 'number') {
     const expectedOnlyOurs = result.state_version === state.version + 1;
     state.version = Math.max(state.version, result.state_version);
     // Another device changed something in between: pull the full picture.
-    if (!expectedOnlyOurs) scheduleRefresh();
+    if (!expectedOnlyOurs) needsRefresh = true;
   }
+  if (needsRefresh) scheduleRefresh();
 }
 
-let refreshTimer = null;
 function scheduleRefresh() {
+  refreshPending = true;
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => {
+    refreshTimer = null;
     // Unconfirmed changes reload once they are settled (retryUnconfirmed).
     if (state.unconfirmed.length) return;
     if (state.inFlight > 0) scheduleRefresh();
@@ -246,43 +285,61 @@ export function projectPatch(id, patch) {
 }
 
 let retrying = null;
+let retryLoading = false;
+let retryAgain = false;
 
 /**
  * Re-send unconfirmed changes in order, through the replay route where the
- * server offers one. Overlapping calls share one pass.
+ * server offers one. Overlapping calls share the replay pass.
  */
 export function retryUnconfirmed() {
-  if (!retrying) retrying = drainUnconfirmed().finally(() => { retrying = null; });
+  if (!retrying) {
+    // Publish the shared promise before the drain can clear it on exit.
+    retrying = Promise.resolve().then(drainUnconfirmed);
+  } else if (retryLoading) {
+    // Check for writes queued during the snapshot before fetching the current workspace.
+    retryAgain = true;
+  }
   return retrying;
 }
 
 async function drainUnconfirmed() {
   const failures = [];
-  while (state.unconfirmed.length) {
-    const entry = state.unconfirmed[0];
-    try {
-      const result = await send(entry, true);
-      applyResult(result);
-      if (entry.restore) entry.restore.settle();
-      if (entry.onConfirmed) entry.onConfirmed(result);
-      state.lastSavedAt = new Date();
-    } catch (err) {
-      if (err instanceof NetworkError) {
-        setConnection('offline');
-        notify();
-        return failures;
+  try {
+    for (;;) {
+      retryAgain = false;
+      while (state.unconfirmed.length) {
+        const entry = state.unconfirmed[0];
+        try {
+          const result = await send(entry, true);
+          applyResult(result);
+          if (entry.restore) entry.restore.settle();
+          if (entry.onConfirmed) entry.onConfirmed(result);
+          state.lastSavedAt = new Date();
+        } catch (err) {
+          if (err instanceof NetworkError) {
+            setConnection('offline');
+            notify();
+            return failures;
+          }
+          if (entry.restore) entry.restore.rollback();
+          if (entry.onRejected) entry.onRejected(err);
+          const indeterminate = err instanceof ApiError && err.code === 'replay_indeterminate';
+          failures.push({ label: entry.label, message: indeterminate ? INDETERMINATE_MESSAGE : err.message, indeterminate });
+        }
+        const index = state.unconfirmed.indexOf(entry);
+        if (index >= 0) state.unconfirmed.splice(index, 1);
       }
-      if (entry.restore) entry.restore.rollback();
-      if (entry.onRejected) entry.onRejected(err);
-      const indeterminate = err instanceof ApiError && err.code === 'replay_indeterminate';
-      failures.push({ label: entry.label, message: indeterminate ? INDETERMINATE_MESSAGE : err.message, indeterminate });
+      setConnection('online');
+      retryLoading = true;
+      await load({ quiet: true });
+      retryLoading = false;
+      if (!retryAgain) return failures;
     }
-    const index = state.unconfirmed.indexOf(entry);
-    if (index >= 0) state.unconfirmed.splice(index, 1);
+  } finally {
+    retryLoading = false;
+    retrying = null;
   }
-  setConnection('online');
-  await load({ quiet: true });
-  return failures;
 }
 
 let onReconnect = () => {};
@@ -296,10 +353,10 @@ export async function checkServer() {
     const wasOffline = state.connection === 'offline';
     if (wasOffline) {
       setConnection('online');
-      // Re-sends anything unconfirmed, then reloads once.
+      // Re-send unconfirmed changes and refresh the workspace.
       const failures = await retryUnconfirmed();
       onReconnect(failures);
-    } else if (version !== state.version && state.inFlight === 0 && state.unconfirmed.length === 0) {
+    } else if ((refreshPending || version !== state.version) && state.inFlight === 0 && state.unconfirmed.length === 0) {
       await load({ quiet: true });
     }
   } catch (err) {

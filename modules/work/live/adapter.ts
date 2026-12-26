@@ -172,9 +172,9 @@ export function createPlannerLive(transport: PlannerTransport): PlannerLive {
   }
 
   /**
-   * Decodes a 2xx write body into the port's result. `changed` holds full items: the service lists field names, so
-   * the item stands for them, and a move reads the board back because it renumbers its target status, even on a
-   * no-op. If that read-back fails the write stays confirmed and the result is marked `stale`.
+   * Decodes a 2xx write body into the port's result. `changed` holds full items.
+   * For a fresh write, read the board back after a move (which can renumber even on a no-op) or when the service
+   * reports `positions_rebalanced: true`. A failed or older read-back leaves the write confirmed and marks it `stale`.
    */
   async function result(entry: LedgerEntry, body: unknown, replayed: boolean): Promise<WriteOutput | null> {
     if (entry.call.route === 'settings') {
@@ -185,9 +185,9 @@ export function createPlannerLive(transport: PlannerTransport): PlannerLive {
     const decoded = decodeWrite(body);
     if (!decoded) return null;
     observe(decoded.stateVersion);
-    const { item, stateVersion } = decoded;
+    const { item, stateVersion, positionsRebalanced } = decoded;
     const changed = entry.call.route === 'create' || (decoded.changedFields?.length ?? 0) > 0 ? [item] : [];
-    if (entry.call.route !== 'move' || replayed) return { item, changed, stateVersion, replayed };
+    if (replayed || (entry.call.route !== 'move' && !positionsRebalanced)) return { item, changed, stateVersion, replayed };
     try {
       const snapshot = await readSnapshot();
       if (snapshot.stateVersion < stateVersion) throw new Error('read-back older than the write');
