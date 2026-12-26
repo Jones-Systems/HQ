@@ -693,6 +693,49 @@ for (const activeRead of [false, true]) {
   });
 }
 
+test('reconnecting during a reconnect snapshot reads the new workspace', async (t) => {
+  const oldCard = { id: 'old' };
+  const newCard = { id: 'new' };
+  await seed([oldCard], 12);
+  const calls = heldFetch(t);
+
+  st.state.connection = 'offline';
+  const first = st.checkServer();
+  assert.equal(calls[0]?.path, '/api/version');
+  calls[0].resolve(ok({ state_version: 12 }));
+  await flush();
+  const oldRead = calls[1];
+  assert.equal(oldRead?.path, '/api/state');
+
+  const lost = st.checkServer();
+  assert.equal(calls[2]?.path, '/api/version');
+  calls[2].reject(new TypeError('connection reset'));
+  await lost;
+  assert.equal(st.state.connection, 'offline');
+
+  let reconnectsFinished = 0;
+  const second = st.checkServer().then(() => { reconnectsFinished += 1; });
+  assert.equal(calls[3]?.path, '/api/version');
+  calls[3].resolve(ok({ state_version: 2 }));
+  await flush();
+  const third = st.retryUnconfirmed().then(() => { reconnectsFinished += 1; });
+  assert.equal(calls.length, 4, 'the later reconnects wait for the active snapshot');
+
+  oldRead.resolve(ok({ items: [oldCard], settings: SETTINGS, state_version: 12 }));
+  await flush();
+  assert.equal(calls[4]?.path, '/api/state', 'the workspace switch needs a fresh snapshot');
+  assert.equal(reconnectsFinished, 0, 'the later reconnects wait for the fresh snapshot');
+
+  calls[4].resolve(ok({ items: [newCard], settings: SETTINGS, state_version: 2 }));
+  await flush();
+  assert.equal(calls.length, 5, 'the later reconnects share one follow-up snapshot');
+  await Promise.all([first, second, third]);
+  assert.equal(st.state.connection, 'online');
+  assert.equal(st.state.version, 2);
+  assert.deepEqual(st.state.items, [newCard]);
+  assert.equal(st.state.byId.has(oldCard.id), false);
+});
+
 test('overlapping retries re-send every unconfirmed change once, in order', async (t) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {

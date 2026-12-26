@@ -285,14 +285,19 @@ export function projectPatch(id, patch) {
 }
 
 let retrying = null;
+let retryLoading = false;
 
 /**
  * Re-send unconfirmed changes in order, through the replay route where the
- * server offers one. Overlapping calls share one pass.
+ * server offers one. Overlapping calls share the replay pass.
  */
 export function retryUnconfirmed() {
   if (!retrying) {
     retrying = drainUnconfirmed().finally(() => { retrying = null; });
+  } else if (retryLoading) {
+    // This reconnect can observe a different workspace from the active read.
+    const followUp = load({ quiet: true });
+    return retrying.then((failures) => followUp.then(() => failures));
   }
   return retrying;
 }
@@ -322,7 +327,12 @@ async function drainUnconfirmed() {
     if (index >= 0) state.unconfirmed.splice(index, 1);
   }
   setConnection('online');
-  await load({ quiet: true });
+  retryLoading = true;
+  try {
+    await load({ quiet: true });
+  } finally {
+    retryLoading = false;
+  }
   return failures;
 }
 
@@ -337,7 +347,7 @@ export async function checkServer() {
     const wasOffline = state.connection === 'offline';
     if (wasOffline) {
       setConnection('online');
-      // Re-sends anything unconfirmed, then reloads once.
+      // Re-send unconfirmed changes and refresh the workspace.
       const failures = await retryUnconfirmed();
       onReconnect(failures);
     } else if ((refreshPending || version !== state.version) && state.inFlight === 0 && state.unconfirmed.length === 0) {
