@@ -235,8 +235,8 @@ class Runs(StoreCase):
         super().setUp()
         self.store._db.execute('PRAGMA synchronous = NORMAL')
 
-    def insert(self, run_id, created='2026-01-15T12:00:00+00:00'):
-        return self.store.insert_run(run_id, 'x-studio', False, created)
+    def insert(self, run_id, created=NOW, *, source_ids=None):
+        return self.store.insert_run(run_id, 'x-studio', False, created, source_ids)
 
     def test_a_run_moves_from_queued_to_finished_once(self):
         record = self.insert('a' * 32)
@@ -280,6 +280,61 @@ class Runs(StoreCase):
         self.assertEqual(len(runs), 200)
         self.assertEqual(runs[0]['id'], f'{204:032x}')
         self.assertEqual(runs[-1]['id'], f'{5:032x}')
+
+    def test_source_runs_batch_matches_single_lookups_in_input_order(self):
+        self.insert('first', source_ids=['s1', 's2'])
+        self.insert('second', source_ids=['s1', 's1', 1, True, None, {'id': 's2'}, ['s2'], 's3'])
+        self.insert('older', '2026-01-14T12:00:00+00:00', source_ids=['s1', 's2', 's4'])
+        self.insert('empty', source_ids=[])
+
+        expected = {'s1': ['second', 'first', 'older'], 's2': ['first', 'older'],
+                    's3': ['second'], 's4': ['older'], '1': [], 'unused': []}
+        for source_ids in [(), ('s1',), ('s1', 's1'), ('s2', 's1'),
+                           ('s3', 's2', 's1', 's4', '1', 's2', 's1', 'unused')]:
+            for limit in (1, 20):
+                with self.subTest(source_ids=source_ids, limit=limit):
+                    batch = self.store.source_runs_batch(iter(source_ids), limit=limit)
+                    self.assertEqual(list(batch), list(dict.fromkeys(source_ids)))
+                    self.assertEqual(batch, {sid: expected[sid][:limit] for sid in source_ids})
+                    self.assertEqual(batch, {sid: self.store.source_runs(sid, limit=limit) for sid in source_ids})
+
+    def test_source_runs_batch_skips_legacy_non_array_values(self):
+        self.insert('object')
+        self.insert('string')
+        with raw_db(self.path) as db:
+            db.executemany('UPDATE runs SET source_ids = ? WHERE id = ?',
+                           [('{"source":"s1"}', 'object'), ('"s2"', 'string')])
+        self.assertEqual(self.store.source_runs_batch(['s1', 's2']), {'s1': [], 's2': []})
+
+    def test_source_runs_batch_stops_at_twenty_matches_and_survives_reopen(self):
+        source_ids = ['s1', 's2']
+        for index in range(25):
+            self.insert(f'run-{index}', source_ids=source_ids)
+        self.insert('empty', source_ids=[])
+        expected = {sid: [f'run-{index}' for index in range(24, 4, -1)] for sid in source_ids}
+
+        with mock.patch.object(store_module.json, 'loads', wraps=store_module.json.loads) as loads:
+            self.assertEqual(self.store.source_runs_batch(source_ids), expected)
+        self.assertEqual(loads.call_count, 20)
+        self.assertEqual({sid: self.store.source_runs(sid) for sid in source_ids}, expected)
+
+        self.store.close()
+        reopened = Store(self.path)
+        self.addCleanup(reopened.close)
+        self.assertEqual(reopened.source_runs_batch(source_ids), expected)
+
+    def test_source_runs_queries_short_circuit_on_empty_input_or_nonpositive_limit(self):
+        self.insert('used', source_ids=['s1'])
+        statements = []
+        self.store._db.set_trace_callback(statements.append)
+        self.addCleanup(self.store._db.set_trace_callback, None)
+        self.assertEqual(self.store.source_runs_batch(iter(())), {})
+        for limit in (0, -1):
+            with self.subTest(limit=limit):
+                self.assertEqual(self.store.source_runs('s1', limit=limit), [])
+                self.assertEqual(self.store.source_runs_batch(['s1'], limit=limit), {'s1': []})
+                self.assertEqual(self.store.source_runs_batch(['s1', 's2', 's1'], limit=limit), {'s1': [], 's2': []})
+        self.assertEqual(statements, [])
 
     def test_status_is_constrained(self):
         self.insert('a' * 32)

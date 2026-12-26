@@ -11,8 +11,8 @@ import json
 import os
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -277,11 +277,42 @@ class Store:
             db.execute('INSERT INTO extensions(kind,id,payload) VALUES (?,?,?) '
                        'ON CONFLICT(kind,id) DO UPDATE SET payload=excluded.payload', (kind, row['id'], _dumps(row)))
 
-    def source_runs(self, source_id):
+    def source_runs(self, source_id: str, limit: int = 20) -> list[str]:
+        if limit <= 0:
+            return []
         with self._lock:
             return [row[0] for row in self._db.execute(
                 'SELECT id FROM runs WHERE EXISTS (SELECT 1 FROM json_each(runs.source_ids) WHERE value = ?) '
-                'ORDER BY created_at DESC, rowid DESC LIMIT 20', (source_id,))]
+                'ORDER BY created_at DESC, rowid DESC LIMIT ?', (source_id, limit))]
+
+    def source_runs_batch(self, source_ids: Iterable[str], limit: int = 20) -> dict[str, list[str]]:
+        unique_ids = list(dict.fromkeys(source_ids))
+        if not unique_ids:
+            return {}
+        if limit <= 0:
+            return {sid: [] for sid in unique_ids}
+        if len(unique_ids) == 1:
+            return {unique_ids[0]: self.source_runs(unique_ids[0], limit=limit)}
+
+        buckets: dict[str, list[str]] = {sid: [] for sid in unique_ids}
+        remaining = set(unique_ids)
+        with self._lock, closing(self._db.execute(
+            "SELECT id, source_ids FROM runs WHERE source_ids != '[]' ORDER BY created_at DESC, rowid DESC"
+        )) as cursor:
+            for run_id, raw_source_ids in cursor:
+                raw = json.loads(raw_source_ids)
+                if not isinstance(raw, list):
+                    continue
+                seen_in_row: set[str] = set()
+                for sid in raw:
+                    if isinstance(sid, str) and sid in remaining and sid not in seen_in_row:
+                        seen_in_row.add(sid)
+                        buckets[sid].append(run_id)
+                        if len(buckets[sid]) >= limit:
+                            remaining.remove(sid)
+                if not remaining:
+                    break
+        return buckets
 
     def next_outbox_sequence(self):
         with self._transaction() as db:
