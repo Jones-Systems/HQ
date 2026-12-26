@@ -334,6 +334,8 @@ async function migrate(ctx: Context, generation: string, from: number, chain: re
     }
     failedStep = 'commit';
     await store.close();
+    // A step can catch a commit error. Check the drained writer before publishing its copy.
+    if (store.health().pendingRecovery) throw new StoreError('integrity', 'Cannot publish a migration with an unfinished transaction');
     await fs.rename(work, join(paths.generations, next));
     await syncDir(fs, paths.generations, probe);
     await writePointer(ctx, next);

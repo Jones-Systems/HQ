@@ -315,14 +315,14 @@ export class GenerationStore implements StoragePort {
         await this.applyManifest(manifest);
         await this.fs.unlink(manifestPath);
         await syncDir(this.fs, this.paths.txnDir(), this.probe);
+        for (const item of staged) await this.recordCacheWrite(item.config, item.target, item.bytes.length);
+        for (const entry of entries) if (entry.kind === 'delete') this.caches.get(entry.namespace)?.delete(this.abs(entry.target));
       } catch (error) {
         // writeAtomic can fail syncing the directory after the commit rename. Only a
         // confirmed pre-publication failure is safe to retry on this handle.
         this.pendingRecovery = published || await this.fs.stat(manifestPath).then((stat) => stat !== null, () => true);
         throw error;
       }
-      for (const item of staged) await this.recordCacheWrite(item.config, item.target, item.bytes.length);
-      for (const entry of entries) if (entry.kind === 'delete') this.caches.get(entry.namespace)?.delete(this.abs(entry.target));
       return { transactionId: id, documents, deleted };
     });
   }
@@ -708,6 +708,7 @@ export class GenerationStore implements StoragePort {
     const dirs = new Set<string>();
     for (const entry of manifest.entries) {
       const target = this.abs(entry.target);
+      const dir = dirname(target);
       if (entry.kind === 'put') {
         const staged = this.abs(entry.staged);
         if (await this.fs.stat(staged)) {
@@ -718,10 +719,11 @@ export class GenerationStore implements StoragePort {
             throw integrity(`Transaction ${manifest.id} cannot be completed: staged document for ${entry.namespace}/${entry.key} is missing`, { transaction: manifest.id });
           }
         }
-      } else {
-        await unlinkIfPresent(this.fs, target);
+      } else if (!(await unlinkIfPresent(this.fs, target))) {
+        // Replay may follow a successful unlink before fsync. Sync the directory if it exists.
+        if (!(await this.fs.stat(dir))) continue;
       }
-      dirs.add(dirname(target));
+      dirs.add(dir);
     }
     for (const dir of dirs) await syncDir(this.fs, dir, this.probe);
   }

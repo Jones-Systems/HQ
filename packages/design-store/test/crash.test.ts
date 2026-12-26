@@ -246,6 +246,72 @@ describe('live writer after a committed transaction fails', () => {
     });
   }
 
+  it('fences the writer when eviction fails after manifest cleanup', async (t) => {
+    const root = scratch(t);
+    const failure = new Error('cache eviction failed');
+    const fs: StoreFs = {
+      ...nodeFs,
+      async unlink(path) {
+        if (basename(path) === 'old.json') throw failure;
+        await nodeFs.unlink(path);
+      },
+    };
+    const config = namespaces(512);
+    const value = 'x'.repeat(160);
+    const { store } = await open(root, { namespaces: config, fs });
+    try {
+      await store.putDocument(CACHE, key('old'), value);
+      await assert.rejects(store.commit([
+        { op: 'put', namespace: CACHE, key: key('new'), value },
+      ]), (error) => error === failure);
+      await assert.rejects(store.putDocument(WORKSPACE, key('other'), 1), (error) => isStoreError(error, 'integrity'));
+      await assert.rejects(store.usage(CACHE), (error) => isStoreError(error, 'integrity'));
+      assert.equal(store.health().pendingRecovery, true);
+    } finally {
+      await store.close();
+    }
+    const reopened = await open(root, { namespaces: config });
+    try {
+      assert.equal(reopened.report.recoveredTransactions, 0);
+      assert.equal((await reopened.store.getDocument(CACHE, key('new')))?.value, value);
+      await reopened.store.putDocument(CACHE, key('new'), value, { expectedRevision: 1 });
+      assert.deepEqual(await reopened.store.listDocuments(CACHE), ['new']);
+      assert.equal((await reopened.store.usage(CACHE)).items, 1);
+    } finally {
+      await reopened.store.close();
+    }
+  });
+
+  for (const interrupted of [false, true]) {
+    it(`deletes a missing document in a fresh namespace during ${interrupted ? 'recovery' : 'commit'}`, async (t) => {
+      const root = scratch(t);
+      const failure = new Error('interrupted after manifest rename');
+      const fs: StoreFs = {
+        ...nodeFs,
+        async fsyncDir(path) {
+          if (interrupted && basename(path) === 'txn') throw failure;
+          return nodeFs.fsyncDir(path);
+        },
+      };
+      const { store } = await open(root, { fs });
+      try {
+        const commit = store.commit([{ op: 'delete', namespace: WORKSPACE, key: key('missing') }]);
+        if (interrupted) await assert.rejects(commit, (error) => error === failure);
+        else await commit;
+      } finally {
+        await store.close();
+      }
+      const reopened = await open(root);
+      try {
+        assert.equal(reopened.report.recoveredTransactions, interrupted ? 1 : 0);
+        assert.deepEqual(await reopened.store.listDocuments(WORKSPACE), []);
+        await reopened.store.putDocument(WORKSPACE, key('missing'), 1, { expectedRevision: null });
+      } finally {
+        await reopened.store.close();
+      }
+    });
+  }
+
   it('allows a retry when the manifest was never published', async (t) => {
     let failed = false;
     const fs: StoreFs = {
