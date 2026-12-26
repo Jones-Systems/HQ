@@ -83,6 +83,9 @@ function setConnection(value) {
 
 // Counts confirmed writes, so a snapshot read across one can be recognised.
 let writeSeq = 0;
+// A confirmed version can still be missing changes that require a snapshot.
+let refreshPending = false;
+let refreshTimer = null;
 
 export async function load({ quiet = false } = {}) {
   if (!quiet && state.phase !== 'ready') {
@@ -99,6 +102,9 @@ export async function load({ quiet = false } = {}) {
       return;
     }
     setItems(snapshot.items);
+    refreshPending = false;
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
     state.settings = snapshot.settings;
     state.version = snapshot.state_version;
     state.phase = 'ready';
@@ -129,10 +135,11 @@ function applyResult(result) {
   if (needsRefresh) scheduleRefresh();
 }
 
-let refreshTimer = null;
 function scheduleRefresh() {
+  refreshPending = true;
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => {
+    refreshTimer = null;
     // Unconfirmed changes reload once they are settled (retryUnconfirmed).
     if (state.unconfirmed.length) return;
     if (state.inFlight > 0) scheduleRefresh();
@@ -301,7 +308,7 @@ export async function checkServer() {
       // Re-sends anything unconfirmed, then reloads once.
       const failures = await retryUnconfirmed();
       onReconnect(failures);
-    } else if (version !== state.version && state.inFlight === 0 && state.unconfirmed.length === 0) {
+    } else if ((refreshPending || version !== state.version) && state.inFlight === 0 && state.unconfirmed.length === 0) {
       await load({ quiet: true });
     }
   } catch (err) {

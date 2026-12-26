@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from support import StoreTestCase
 
-from planning.store import MAX_HISTORY_PER_ITEM, POSITION_STEP, StoreError
+from planning.store import MAX_HISTORY_PER_ITEM, POSITION_STEP, Store, StoreError
 from planning.validation import ValidationError
 
 
@@ -506,6 +506,49 @@ class ExportImport(StoreTestCase):
         self.store.restore_backup(payload["backup"], "replace")
         restored = self.store.get_item(item["id"])
         self.assertEqual((restored["notes"], restored["revision"]), ("edit 2", 5))
+
+    def test_replace_advances_past_an_edit_committed_before_its_write_lock(self):
+        item = self.create(title="Original")
+        item_id = item["id"]
+        original = self.store.export()
+        other = Store(self.db_path)
+        self.addCleanup(other.close)
+        mutate = self.store._mutate
+
+        def edit_before_begin(*args):
+            _, edited, _ = other.update_item(item_id, item["revision"], {"title": "Concurrent edit"})
+            self.assertEqual(edited["item"]["revision"], 2)
+            return mutate(*args)
+
+        with patch.object(self.store, "_mutate", side_effect=edit_before_begin):
+            status, replaced, _ = self.store.import_data(original, "replace", "replace")
+
+        self.assertEqual((status, replaced["state_version"]), (200, 3))
+        restored = self.store.get_item(item_id)
+        self.assertEqual((restored["title"], restored["revision"]), ("Original", 3))
+        backup = json.loads((self.store.backup_dir / replaced["backup"]).read_text(encoding="utf-8"))
+        self.assertEqual((backup["state_version"], backup["items"][0]["title"], backup["items"][0]["revision"]),
+                         (2, "Concurrent edit", 2))
+        with self.assertRaises(StoreError) as caught:
+            other.update_item(item_id, 2, {"title": "Stale edit"})
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "revision_conflict"))
+
+    def test_replace_insert_failure_rolls_back_and_keeps_the_safety_backup(self):
+        self.create(title="Original")
+        before = self.store.export()
+        replacement = dict(before, items=[dict(before["items"][0], title="Replacement")],
+                           settings={"week_start": "mon"})
+
+        with patch.object(self.store, "_insert_full", side_effect=sqlite3.IntegrityError("synthetic insert failure")):
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "synthetic insert failure"):
+                self.store.import_data(replacement, "replace", "replace")
+
+        self.assertFalse(self.store._conn.in_transaction)
+        after = self.store.export()
+        self.assertEqual(after, dict(before, exported_at=after["exported_at"]))
+        backup, = self.store.list_backups()
+        saved = json.loads((self.store.backup_dir / backup["name"]).read_text(encoding="utf-8"))
+        self.assertEqual(saved, dict(before, exported_at=saved["exported_at"]))
 
     def test_safety_backup_restores_a_workspace_above_the_import_limit(self):
         self.seed()
@@ -1008,7 +1051,9 @@ class ExportImport(StoreTestCase):
         _, replaced, _ = self.store.import_data(replacement, "replace", "replace")
         self.assertEqual(self.store.get_item(item["id"])["revision"], upload_max + 1)
         ahead = self.create(title="Above the displaced item")
-        self.assertLess(ahead["position"], -upload_max)
+        # Model a position persisted before allocation stayed within the upload range.
+        legacy_position = -upload_max - POSITION_STEP
+        self.store._conn.execute("UPDATE items SET position=? WHERE id=?", (legacy_position, ahead["id"]))
         _, restored, _ = self.store.restore_backup(replaced["backup"], "replace")
         undo = self.store.backup_dir / restored["backup"]
         with self.assertRaises(StoreError) as caught:
@@ -1017,7 +1062,7 @@ class ExportImport(StoreTestCase):
         self.store.restore_backup(undo.name, "replace")
         undone = self.store.get_item(item["id"])
         self.assertEqual((undone["title"], undone["revision"]), ("Displaced", upload_max + 3))
-        self.assertEqual(self.store.get_item(ahead["id"]), ahead)
+        self.assertEqual(self.store.get_item(ahead["id"]), dict(ahead, position=legacy_position))
 
     def test_backups_list_newest_first_within_one_second(self):
         self.store.backup_dir.mkdir()
@@ -1061,26 +1106,42 @@ class RestoredPositionLimits(StoreTestCase):
         self.assertEqual([item["title"] for item in column], titles)
         for item in column:
             self.assertIs(type(item["position"]), int)
-            self.assertGreaterEqual(item["position"], self.MIN_POSITION)
-            self.assertLessEqual(item["position"], self.MAX_POSITION)
+            self.assertGreaterEqual(item["position"], -(2**53))
+            self.assertLessEqual(item["position"], 2**53)
         return column
 
     def test_capture_after_restoring_position_limits(self):
         original = self.restore_columns({"next": [self.MIN_POSITION, self.MIN_POSITION + 1],
                                          "active": [self.MAX_POSITION - 1, self.MAX_POSITION]})
-        for status, rebalanced in (("next", True), ("active", False)):
+        for status in ("next", "active"):
             with self.subTest(status=status):
                 before = self.store.version()
                 code, result, _ = self.store.create_item({"title": "Captured", "status": status})
                 self.assertEqual((code, result["state_version"]), (201, before + 1))
-                if rebalanced:
-                    self.assertIs(result.get("positions_rebalanced"), True)
-                else:
-                    self.assertNotIn("positions_rebalanced", result)
+                self.assertIs(result.get("positions_rebalanced"), True)
                 restored = [item for item in original if item["status"] == status]
                 column = self.assert_column_order(status, ["Captured", *(item["title"] for item in restored)])
                 self.assertEqual([item["revision"] for item in column[1:]],
                                  [item["revision"] for item in restored])
+
+    def test_capture_and_merge_rebalance_near_sqlite_limits(self):
+        self.restore_columns({"next": [-(2**63) + 2560], "active": [2**63 - 2560]})
+
+        with self.subTest(operation="capture"):
+            code, result, _ = self.store.create_item({"title": "Captured", "status": "next"})
+            self.assertEqual((code, result.get("positions_rebalanced")), (201, True))
+            column = self.assert_column_order("next", ["Captured", "next 1"])
+            self.assertEqual([item["position"] for item in column], [1024, 2048])
+            self.assertEqual(result["item"], column[0])
+
+        with self.subTest(operation="merge"):
+            data = self.store.export()
+            restored = next(item for item in data["items"] if item["status"] == "active")
+            incoming = dict(restored, id="abcdef0123456789", title="Imported", position=0)
+            code, result, _ = self.store.import_data(dict(data, items=[incoming], history=[]), "merge")
+            self.assertEqual((code, result.get("positions_rebalanced")), (200, True))
+            column = self.assert_column_order("active", ["active 1", "Imported"])
+            self.assertEqual([item["position"] for item in column], [1024, 2048])
 
     def test_renumbered_capture_replays_its_response_until_evicted(self):
         self.restore_columns({"next": [self.MIN_POSITION]})
@@ -1126,7 +1187,7 @@ class RestoredPositionLimits(StoreTestCase):
                          (200, {"outcome": "not_applied"}, False))
 
     def test_batch_capture_reserves_positions_for_the_whole_column(self):
-        self.restore_columns({"next": [self.MIN_POSITION + POSITION_STEP, 0],
+        self.restore_columns({"next": [-(2**53) + POSITION_STEP, 0],
                               "active": [self.MAX_POSITION]})
         before = self.store.version()
         code, result, _ = self.store.create_batch({"items": [
@@ -1141,20 +1202,17 @@ class RestoredPositionLimits(StoreTestCase):
 
     def test_status_change_after_restoring_position_limits(self):
         self.restore_columns({"next": [self.MIN_POSITION], "active": [self.MAX_POSITION]})
-        for status, rebalanced in (("next", True), ("active", False)):
+        for status in ("next", "active"):
             with self.subTest(status=status):
                 item = self.create(title="Moved")
                 before = self.store.version()
                 code, result, _ = self.store.update_item(item["id"], item["revision"], {"status": status})
                 self.assertEqual((code, result["state_version"]), (200, before + 1))
-                if rebalanced:
-                    self.assertIs(result.get("positions_rebalanced"), True)
-                else:
-                    self.assertNotIn("positions_rebalanced", result)
+                self.assertIs(result.get("positions_rebalanced"), True)
                 self.assert_column_order(status, ["Moved", f"{status} 1"])
 
     def test_merge_reserves_positions_at_and_near_the_maximum(self):
-        columns = {"next": [0, self.MAX_POSITION], "active": [0, self.MAX_POSITION - POSITION_STEP],
+        columns = {"next": [0, self.MAX_POSITION], "active": [0, 2**53 - POSITION_STEP],
                    "inbox": [self.MIN_POSITION]}
         original = self.restore_columns(columns)
         incoming = [dict(item, id=f"{index:016x}", title=f"Imported {item['title']}", position=0)

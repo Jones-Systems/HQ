@@ -117,24 +117,29 @@ const SETTINGS = { default_tz: 'America/New_York', week_start: 'sun', stale_days
 function heldFetch() {
   const calls = [];
   globalThis.fetch = (path, init) => new Promise((resolve, reject) => {
-    calls.push({ path, init, resolve, reject, body: init.body ? JSON.parse(init.body) : null });
+    const call = { path, init, body: init.body ? JSON.parse(init.body) : null };
+    call.resolve = (reply) => { call.done = true; resolve(reply); };
+    call.reject = (error) => { call.done = true; reject(error); };
+    calls.push(call);
   });
   return calls;
 }
 
-function seed(items, version) {
-  st.state.items = items;
-  st.state.byId = new Map(items.map((it) => [it.id, it]));
-  st.state.version = version;
-  st.state.phase = 'ready';
-  st.state.connection = 'online';
+async function seed(items, version) {
   st.state.inFlight = 0;
   st.state.unconfirmed = [];
   st.state.pendingIds.clear();
+  const fetch = globalThis.fetch;
+  globalThis.fetch = async () => ok({ items, settings: SETTINGS, state_version: version });
+  try {
+    await st.load({ quiet: true });
+  } finally {
+    globalThis.fetch = fetch;
+  }
 }
 
 // `projectMove` is a pinned copy of Work's upstream file that defaults to the top; the client supplies the bottom.
-test('projected board move without an anchor or place lands at the bottom, as on the server', () => {
+test('projected board move without an anchor or place lands at the bottom, as on the server', async () => {
   const mk = (id, status, position) => ({ id, status, position, created_at: '2026-01-01T00:00:00.000Z' });
   const order = () => st.state.items.filter((it) => it.status === 'next').sort((p, q) => p.position - q.position).map((it) => it.id);
   const cases = [
@@ -145,11 +150,11 @@ test('projected board move without an anchor or place lands at the bottom, as on
     [{ before_id: 'b' }, ['a', 'x', 'b']],
   ];
   for (const [anchors, expected] of cases) {
-    seed([mk('a', 'next', 1), mk('b', 'next', 2), mk('x', 'inbox', 1)], 1);
+    await seed([mk('a', 'next', 1), mk('b', 'next', 2), mk('x', 'inbox', 1)], 1);
     assert.ok(st.projectBoardMove('x', 'next', anchors), JSON.stringify(anchors));
     assert.deepEqual(order(), expected, JSON.stringify(anchors));
   }
-  seed([], 1);
+  await seed([], 1);
 });
 
 test('a capture that renumbers a restored column refreshes the board order', async (t) => {
@@ -160,7 +165,7 @@ test('a capture that renumbers a restored column refreshes the board order', asy
     { id: 'second', status: 'next', position: 0 },
   ];
   const captured = { id: 'captured', status: 'next', position: 1024 };
-  seed(restored, before);
+  await seed(restored, before);
   const calls = heldFetch();
 
   const write = st.mutate({
@@ -181,35 +186,80 @@ test('a capture that renumbers a restored column refreshes the board order', asy
   assert.deepEqual(sortByPosition(st.state.items), items);
 });
 
-test('a snapshot that started before a confirmed write does not roll that write back', async () => {
-  mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    seed([{ id: 'a', revision: 3, title: 'old' }], 5);
-    const calls = heldFetch();
-    const loading = st.load({ quiet: true });
-    const write = st.mutate({ method: 'PATCH', path: '/api/items/a', body: {} });
-    await flush();
-    assert.deepEqual(calls.map((c) => c.path), ['/api/state', '/api/items/a']);
-    calls[1].resolve(ok({ item: { id: 'a', revision: 4, title: 'new' }, changed: ['title'], state_version: 6 }));
-    await write;
-    // The snapshot was read before the write committed.
-    calls[0].resolve(ok({ items: [{ id: 'a', revision: 3, title: 'old' }], settings: SETTINGS, state_version: 5 }));
-    await loading;
-    assert.equal(st.getItem('a').title, 'new');
-    assert.equal(st.state.version, 6);
-    // A fresh snapshot is fetched once the client is idle.
-    mock.timers.tick(300);
-    await flush();
-    assert.equal(calls.at(-1).path, '/api/state');
-  } finally {
-    mock.timers.reset();
-  }
+test('a rebalance refresh that gets HTTP 503 retries on a same-version poll', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const restored = { id: 'restored', status: 'next', position: -(2 ** 63) + 2560 };
+  const captured = { id: 'captured', status: 'next', position: 1024 };
+  await seed([restored], 5);
+  const calls = heldFetch();
+
+  const write = st.mutate({ method: 'POST', path: '/api/items', body: { fields: { title: 'Capture' } } });
+  calls[0].resolve(ok({ item: captured, state_version: 6, positions_rebalanced: true }));
+  await write;
+  t.mock.timers.tick(250);
+  assert.equal(calls[1].path, '/api/state');
+  calls[1].resolve({ ok: false, status: 503, json: async () => ({ error: 'unavailable' }) });
+  await flush();
+  assert.equal(st.state.connection, 'online');
+  assert.equal(st.state.version, 6);
+  assert.deepEqual(sortByPosition(st.state.items), [restored, captured]);
+
+  const retry = st.checkServer();
+  assert.equal(calls[2].path, '/api/version');
+  calls[2].resolve(ok({ state_version: 6 }));
+  await flush();
+  assert.equal(calls[3]?.path, '/api/state');
+  const items = [captured, { ...restored, position: 2048 }];
+  calls[3].resolve(ok({ items, settings: SETTINGS, state_version: 6 }));
+  await retry;
+  assert.deepEqual(sortByPosition(st.state.items), items);
+
+  const poll = st.checkServer();
+  assert.equal(calls[4].path, '/api/version');
+  calls[4].resolve(ok({ state_version: 6 }));
+  await flush();
+  assert.equal(calls.length, 5, 'the refresh is settled');
+  await poll;
+});
+
+test('a snapshot across another confirmed write keeps the rebalance refresh pending', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const original = { id: 'a', revision: 3, title: 'old', position: -(2 ** 63) };
+  const captured = { id: 'b', revision: 1, title: 'captured', position: 1024 };
+  await seed([original], 5);
+  const calls = heldFetch();
+  const capture = st.mutate({ method: 'POST', path: '/api/items', body: {} });
+  calls[0].resolve(ok({ item: captured, state_version: 6, positions_rebalanced: true }));
+  await capture;
+  t.mock.timers.tick(250);
+
+  const write = st.mutate({ method: 'PATCH', path: '/api/items/a', body: {} });
+  assert.deepEqual(calls.map((c) => c.path), ['/api/items', '/api/state', '/api/items/a']);
+  const edited = { ...original, revision: 4, title: 'new', position: 2048 };
+  calls[2].resolve(ok({ item: edited, changed: ['title'], state_version: 7 }));
+  await write;
+  const beforeEdit = [captured, { ...original, position: 2048 }];
+  calls[1].resolve(ok({ items: beforeEdit, settings: SETTINGS, state_version: 6 }));
+  await flush();
+  assert.deepEqual(st.getItem('a'), edited);
+  assert.equal(st.state.version, 7);
+
+  const poll = st.checkServer();
+  calls[3].resolve(ok({ state_version: 7 }));
+  await flush();
+  assert.equal(calls[4]?.path, '/api/state');
+  const items = [captured, edited];
+  calls[4].resolve(ok({ items, settings: SETTINGS, state_version: 7 }));
+  await poll;
+  assert.deepEqual(st.state.items, items);
+  t.mock.timers.tick(250);
+  assert.equal(calls.length, 5, 'the committed snapshot satisfies the scheduled refresh');
 });
 
 test('a refresh wanted while another write is in flight is retried, not dropped', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    seed([], 5);
+    await seed([], 5);
     const calls = heldFetch();
     const first = st.mutate({ method: 'POST', path: '/api/items', body: {} });
     const second = st.mutate({ method: 'POST', path: '/api/items', body: {} });
@@ -219,11 +269,14 @@ test('a refresh wanted while another write is in flight is retried, not dropped'
     await first;
     mock.timers.tick(300);
     await flush();
+    assert.equal(calls.length, 2, 'the refresh waits while the second write is in flight');
     calls[1].resolve(ok({ state_version: 8 }));
     await second;
     mock.timers.tick(300);
     await flush();
-    assert.ok(calls.some((c) => c.path === '/api/state'), 'the other device’s change is loaded');
+    assert.equal(calls[2]?.path, '/api/state', 'the other device’s change is loaded');
+    calls[2].resolve(ok({ items: [], settings: SETTINGS, state_version: 8 }));
+    await flush();
   } finally {
     mock.timers.reset();
   }
@@ -234,7 +287,6 @@ async function answerAll(calls, version, respond = null) {
   for (let i = 0; i < 12; i += 1) {
     await flush();
     for (const call of calls.filter((c) => !c.done)) {
-      call.done = true;
       const custom = respond && respond(call);
       if (custom) call.resolve(custom);
       else if (call.path === '/api/state') call.resolve(ok({ items: [], settings: SETTINGS, state_version: version.value }));
@@ -254,7 +306,7 @@ const decode = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64), (c) 
 test('overlapping retries re-send every unconfirmed change once, in order', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    seed([], 5);
+    await seed([], 5);
     st.state.connection = 'offline';
     const entry = (requestId) => ({ requestId, method: 'POST', path: '/api/items', bodyText: '{}', sentAfterVersion: 4, label: requestId });
     st.state.unconfirmed = [entry('r1'), entry('r2')];
@@ -273,7 +325,7 @@ test('overlapping retries re-send every unconfirmed change once, in order', asyn
 test('a lost write is re-sent only through replay, with its exact bytes and first-send version', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    seed([{ id: 'item000001', revision: 2, title: 'Trip “Ö”' }], 7);
+    await seed([{ id: 'item000001', revision: 2, title: 'Trip “Ö”' }], 7);
     const calls = heldFetch();
     const write = st.mutate({ method: 'PATCH', path: '/api/items/item000001', body: { revision: 2, patch: { title: 'Trip “Ö”' } } });
     await flush();
@@ -304,7 +356,7 @@ test('a lost write is re-sent only through replay, with its exact bytes and firs
 test('routes without replay keep re-sending with the same request id', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    seed([], 3);
+    await seed([], 3);
     const calls = heldFetch();
     const write = st.mutate({ method: 'POST', path: '/api/examples', body: {} });
     await flush();
@@ -325,7 +377,7 @@ test('routes without replay keep re-sending with the same request id', async () 
 test('an indeterminate replay rolls the projection back and is reported as unknown', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    seed([{ id: 'item000001', revision: 2, title: 'Trip', status: 'next' }], 7);
+    await seed([{ id: 'item000001', revision: 2, title: 'Trip', status: 'next' }], 7);
     const calls = heldFetch();
     const write = st.mutate({
       method: 'PATCH', path: '/api/items/item000001', body: { revision: 2, patch: { status: 'done' } },
@@ -352,7 +404,7 @@ test('an indeterminate replay rolls the projection back and is reported as unkno
 test('a draft whose answer was lost is re-sent through replay, even after a reload', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    seed([], 4);
+    await seed([], 4);
     st.state.drafts = [];
     st.addDraft({ title: 'Call the plumber' });
     const [draft] = st.state.drafts;
@@ -384,7 +436,7 @@ test('a draft whose answer was lost is re-sent through replay, even after a relo
 test('a draft the server refused is sent normally next time', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    seed([], 4);
+    await seed([], 4);
     st.state.drafts = [];
     st.addDraft({ title: '' });
     const calls = heldFetch();
@@ -448,13 +500,13 @@ test('imports and restores get a longer timeout than ordinary writes', async () 
 test('undoing a change to an item that has since gone says so instead of failing silently', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { patchItem, undoLast } = await import('../public/js/actions.js');
-  seed([{ id: 'item000001', revision: 2, title: 'Trip' }], 5);
+  await seed([{ id: 'item000001', revision: 2, title: 'Trip' }], 5);
   const calls = heldFetch();
   const saving = patchItem(st.getItem('item000001'), { title: 'Holiday' }, { label: 'Rename' });
   await flush();
   calls[0].resolve(ok({ item: { id: 'item000001', revision: 3, title: 'Holiday' }, changed: ['title'], state_version: 6 }));
   await saving;
-  seed([], 7); // deleted elsewhere (for example by a replacing import)
+  await seed([], 7); // deleted elsewhere (for example by a replacing import)
   await undoLast();
   assert.equal(calls.length, 1, 'no request is sent');
   assert.match(toasts.lastElementChild.textContent, /no longer exists/);
@@ -510,7 +562,7 @@ test('a second finger during a touch hold cancels the hold instead of hijacking 
 
 test('a double-clicked Add date sends one change', async () => {
   const item = { id: 'item000001', revision: 2, title: 'Trip', dates: [] };
-  seed([item], 5);
+  await seed([item], 5);
   const calls = heldFetch();
   const closed = openDateEditor({ item, defaults: { kind: 'target', precision: 'day', value: '2026-11-14' } });
   const add = doc.querySelectorAll('button').find((b) => b.textContent === 'Add date');
