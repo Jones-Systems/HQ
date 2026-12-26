@@ -5,6 +5,8 @@ import { it } from 'node:test';
 import { digestOfBytes } from '../../../../../packages/design-store/src/jcs.ts';
 import { encodeName } from '../../../../../packages/design-store/src/layout.ts';
 import type { WriteOp, Sha256Digest } from '../../../imports/src/contract.ts';
+import { captureThumbnailRef } from '../../compose/capture-thumbnail.ts';
+import { buildPng } from '../../compose/test/imports-bridge-double.ts';
 import { IMPORT_LIMITS, createImportsStorage, type EngineResult } from '../transactions.ts';
 import { copyClosedStore, makeDir, removeDir, proveCleanup } from './helpers.ts';
 import { allCallFs, engineAt, TestCrash } from './engine-fixture.ts';
@@ -45,6 +47,49 @@ it('production construction is disabled and has no enable option or engine delet
     const nodeSource = readFileSync(new URL('../node.ts', import.meta.url), 'utf8');
     assert.match(nodeSource, /createTransactionRuntime\(store\)/);
     assert.doesNotMatch(nodeSource, /enabled: true|createTransactionRuntime\(store,|test\//);
+    await e.close();
+  } finally { removeDir(dir); }
+});
+it('imports a captured PNG without downgrading its type or accepting a conflicting specific type', async () => {
+  const dir = makeDir();
+  try {
+    const e = await engineAt(join(dir, 'store'));
+    const bytes = buildPng({ width: 8, height: 4 });
+    const capture = await e.transactions.workspace.putBlob(bytes);
+    const digest = capture.digest as string as Sha256Digest;
+    const thumbnail = await captureThumbnailRef(e.transactions.workspace.getBlob, digest);
+    assert.ok(thumbnail);
+    const key = 'design/storage/blob-meta/' + digest;
+    const metadata = async () => e.runtime.raw.getDocument(key);
+    const generic = 'application/octet-stream';
+    assert.deepEqual((await metadata())?.value, { digest, bytes: bytes.length, mediaType: generic });
+    const png = { op: 'put-blob', namespace: 'workspace', digest, bytes, mediaType: thumbnail.mediaType } as const;
+    value(await e.transactions.commit([png]));
+    const upgraded = await metadata();
+    assert.equal(upgraded?.revision, 2);
+    assert.deepEqual(upgraded?.value, { digest, bytes: bytes.length, mediaType: 'image/png' });
+    const imports = createImportsStorage(e.transactions);
+    assert.deepEqual(await imports.getBlob('workspace', digest), bytes);
+    assert.equal((await imports.listBlobs('workspace'))[0]?.mediaType, 'image/png');
+    value(await e.transactions.commit([{ ...png, mediaType: generic }]));
+    await assert.rejects(e.transactions.commit([{ ...png, mediaType: 'image/jpeg' }]), {
+      code: 'conflict', message: 'Blob metadata mismatch',
+    });
+    assert.deepEqual(await metadata(), upgraded);
+    await e.close();
+  } finally { removeDir(dir); }
+});
+it('a generic media type cannot mask a stored blob size or digest mismatch', async () => {
+  const dir = makeDir();
+  try {
+    const e = await engineAt(join(dir, 'store'));
+    const op = blob();
+    assert.equal(op.op, 'put-blob');
+    const key = 'design/storage/blob-meta/' + op.digest;
+    for (const mismatch of [{ bytes: op.bytes.length + 1 }, { digest: 'sha256:' + '0'.repeat(64) }]) {
+      await e.runtime.raw.putDocument(key, { digest: op.digest, bytes: op.bytes.length, mediaType: 'application/octet-stream', ...mismatch });
+      await assert.rejects(e.transactions.commit([op]), { code: 'conflict', message: 'Blob metadata mismatch' });
+    }
     await e.close();
   } finally { removeDir(dir); }
 });

@@ -14,6 +14,7 @@ export const TRANSACTION_STATUS = Object.freeze({ accepted: false as const, stat
 export const IMPORT_TRANSACTION_SCHEMA = 'hq.design.storage.import-txn/v1';
 const INTENTS = 'design/storage/intents/';
 const META = 'design/storage/blob-meta/';
+const GENERIC_MEDIA_TYPE = 'application/octet-stream';
 const runtimes = new WeakMap<DesignTransactions, TransactionRuntime>();
 const NS = 'workspace' as NamespaceId;
 const ROOTS = ['projects', 'components', 'flows', 'compare', 'annotations', 'requests', 'references', 'connector', 'imports'].map(s => `design/${s}/`);
@@ -65,6 +66,7 @@ function revision(value: string | null): number | null {
   return Number(value);
 }
 const typeOf = (stream: string) => stream.startsWith('design/requests/') ? 'requests.event-bytes' : 'imports.event';
+const validMediaType = (value: unknown): value is string => typeof value === 'string' && !!value.trim() && value.length <= 256;
 function snapshot(ops: readonly WriteOp[]): { ops: WriteOp[]; txnId: string } {
   if (!Array.isArray(ops) || ops.length > IMPORT_LIMITS.ops || !ops.length) fail('Invalid operation count');
   const copied: WriteOp[] = [];
@@ -81,7 +83,7 @@ function snapshot(ops: readonly WriteOp[]): { ops: WriteOp[]; txnId: string } {
       copied.push({ ...op, value });
     } else if (op.op === 'put-blob') {
       blobDigest(op.digest);
-      if (!(op.bytes instanceof Uint8Array) || op.bytes.byteLength > IMPORT_LIMITS.blobBytes || typeof op.mediaType !== 'string' || !op.mediaType.trim() || op.mediaType.length > 256) fail('Invalid blob');
+      if (!(op.bytes instanceof Uint8Array) || op.bytes.byteLength > IMPORT_LIMITS.blobBytes || !validMediaType(op.mediaType)) fail('Invalid blob');
       const bytes = new Uint8Array(op.bytes);
       if (String(digestOfBytes(bytes)) !== op.digest) fail('Blob digest mismatch');
       size += bytes.byteLength;
@@ -180,7 +182,7 @@ export async function createTransactionRuntime(store: StoragePort, enabled = fal
       if ([...pending.values()].some(p => p.intent.blobs.includes(digest))) throw new StoreError('stream-unavailable', 'Blob unavailable');
       const blob = await raw.putBlob(bytes, options);
       if (!await meta(digest)) {
-        try { await raw.putDocument(META + digest, { digest, bytes: blob.bytes, mediaType: 'application/octet-stream' }, { expectedRevision: null }); }
+        try { await raw.putDocument(META + digest, { digest, bytes: blob.bytes, mediaType: GENERIC_MEDIA_TYPE }, { expectedRevision: null }); }
         catch (error) { if (!isStoreErrorCode(error, 'conflict') || !await meta(digest)) throw error; }
       }
       return blob;
@@ -245,11 +247,22 @@ export async function createTransactionRuntime(store: StoragePort, enabled = fal
           } else {
             if ([...pending.values()].some(p => p.intent.blobs.includes(op.digest))) throw new StoreError('stream-unavailable', 'Blob unavailable');
             const previous = blobs.get(op.digest);
-            if (previous && previous.mediaType !== op.mediaType) conflict('Conflicting blob metadata');
+            if (previous) {
+              if (previous.mediaType !== op.mediaType) conflict('Conflicting blob metadata');
+              continue;
+            }
             const stored = await meta(op.digest);
             const value = { digest: op.digest, bytes: op.bytes.byteLength, mediaType: op.mediaType };
-            if (stored && digestOfJson(stored.value) !== digestOfJson(value)) conflict('Blob metadata mismatch');
-            if (!stored && !previous) puts.push({ key: META + op.digest, value, expectedRevision: null });
+            if (stored) {
+              const mediaType = (stored.value as { mediaType?: unknown } | null)?.mediaType;
+              if (!validMediaType(mediaType) || digestOfJson(stored.value) !== digestOfJson({ ...value, mediaType })) {
+                conflict('Blob metadata mismatch');
+              }
+              if (mediaType !== op.mediaType && op.mediaType !== GENERIC_MEDIA_TYPE) {
+                if (mediaType !== GENERIC_MEDIA_TYPE) conflict('Blob metadata mismatch');
+                puts.push({ key: META + op.digest, value, expectedRevision: stored.revision });
+              }
+            } else puts.push({ key: META + op.digest, value, expectedRevision: null });
             blobs.set(op.digest, op);
           }
         }
@@ -317,7 +330,7 @@ export function createImportsStorage(transactions: DesignTransactions): ImportsS
         for (const b of await runtime.raw.listBlobs()) if (await runtime.visibleBlob(b.digest)) {
           const metadata = (await runtime.raw.getDocument(META + b.digest))?.value as { mediaType?: unknown } | undefined;
           out.push({ ...b, digest: b.digest as string as import('../../imports/src/contract.ts').Sha256Digest,
-            mediaType: typeof metadata?.mediaType === 'string' ? metadata.mediaType : 'application/octet-stream' });
+            mediaType: typeof metadata?.mediaType === 'string' ? metadata.mediaType : GENERIC_MEDIA_TYPE });
         }
         return out.sort((a, b) => a.digest < b.digest ? -1 : 1);
       });
