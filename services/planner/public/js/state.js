@@ -83,15 +83,37 @@ function setConnection(value) {
 
 // Counts confirmed writes, so a snapshot read across one can be recognised.
 let writeSeq = 0;
-let loadSeq = 0;
-let committedLoadSeq = 0;
-let takeoverLoadSeq = 0;
+let loadInFlight = null;
+let queuedLoad = null;
 // A confirmed version can still be missing changes that require a snapshot.
 let refreshPending = false;
 let refreshTimer = null;
 
-export async function load({ quiet = false, observedVersion = state.version, allowLower = false } = {}) {
-  const readSeq = ++loadSeq;
+export function load({ quiet = false } = {}) {
+  if (!loadInFlight) {
+    loadInFlight = runLoad({ quiet }).finally(() => {
+      loadInFlight = null;
+    });
+    return loadInFlight;
+  }
+
+  // Keep snapshot reads in order across workspace switches. Concurrent requests
+  // share one follow-up read after the active one settles.
+  refreshPending = true;
+  if (!queuedLoad) {
+    queuedLoad = loadInFlight.then(() => {
+      queuedLoad = null;
+      if (state.inFlight > 0 || state.unconfirmed.length > 0) {
+        scheduleRefresh();
+        return undefined;
+      }
+      return load({ quiet: true });
+    });
+  }
+  return queuedLoad;
+}
+
+async function runLoad({ quiet }) {
   if (!quiet && state.phase !== 'ready') {
     state.phase = 'loading';
     notify();
@@ -102,32 +124,18 @@ export async function load({ quiet = false, observedVersion = state.version, all
   refreshTimer = null;
   try {
     const snapshot = await api.state();
-    const version = snapshot.state_version;
-    if (state.phase === 'ready' && (writeSeq !== seq || state.inFlight > 0)) {
+    if (writeSeq !== seq || state.inFlight > 0) {
       // The snapshot may predate a write confirmed meanwhile; read again once idle.
       setConnection('online');
       scheduleRefresh();
       return;
     }
-    if (state.phase === 'ready') {
-      // Reads started before a workspace switch can still return the old board.
-      if (readSeq < takeoverLoadSeq) return;
-      const earlierRead = readSeq < committedLoadSeq;
-      if ((version < state.version && (!allowLower || earlierRead))
-          || (version === state.version && earlierRead)
-          || ((refreshPending || allowLower) && version < observedVersion)) {
-        setConnection('online');
-        return;
-      }
-      if (version < state.version) takeoverLoadSeq = readSeq;
-    }
-    committedLoadSeq = readSeq;
     setItems(snapshot.items);
-    refreshPending = false;
+    if (!queuedLoad) refreshPending = false;
     clearTimeout(refreshTimer);
     refreshTimer = null;
     state.settings = snapshot.settings;
-    state.version = version;
+    state.version = snapshot.state_version;
     state.phase = 'ready';
     state.loadError = null;
     state.loadedAt = new Date();
@@ -282,14 +290,14 @@ let retrying = null;
  * Re-send unconfirmed changes in order, through the replay route where the
  * server offers one. Overlapping calls share one pass.
  */
-export function retryUnconfirmed({ observedVersion, seq } = {}) {
+export function retryUnconfirmed() {
   if (!retrying) {
-    retrying = drainUnconfirmed(observedVersion, seq).finally(() => { retrying = null; });
+    retrying = drainUnconfirmed().finally(() => { retrying = null; });
   }
   return retrying;
 }
 
-async function drainUnconfirmed(observedVersion, seq) {
+async function drainUnconfirmed() {
   const failures = [];
   while (state.unconfirmed.length) {
     const entry = state.unconfirmed[0];
@@ -314,11 +322,7 @@ async function drainUnconfirmed(observedVersion, seq) {
     if (index >= 0) state.unconfirmed.splice(index, 1);
   }
   setConnection('online');
-  if (observedVersion !== undefined && seq === writeSeq) {
-    await load({ quiet: true, observedVersion, allowLower: observedVersion < state.version });
-  } else {
-    await load({ quiet: true });
-  }
+  await load({ quiet: true });
   return failures;
 }
 
@@ -328,19 +332,16 @@ export function setReconnectHandler(fn) {
 }
 
 export async function checkServer() {
-  const seq = writeSeq;
   try {
     const { state_version: version } = await api.version();
     const wasOffline = state.connection === 'offline';
     if (wasOffline) {
       setConnection('online');
       // Re-sends anything unconfirmed, then reloads once.
-      const failures = await retryUnconfirmed({ observedVersion: version, seq });
+      const failures = await retryUnconfirmed();
       onReconnect(failures);
     } else if ((refreshPending || version !== state.version) && state.inFlight === 0 && state.unconfirmed.length === 0) {
-      // A poll can observe a lower version when the server changes workspaces.
-      const observedVersion = seq === writeSeq ? version : state.version;
-      await load({ quiet: true, observedVersion, allowLower: observedVersion < state.version });
+      await load({ quiet: true });
     }
   } catch (err) {
     if (err instanceof NetworkError) setConnection('offline');

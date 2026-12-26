@@ -113,21 +113,35 @@ const flush = () => new Promise((r) => setImmediate(r));
 const ok = (body) => ({ ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body)) });
 const SETTINGS = { default_tz: 'America/New_York', week_start: 'sun', stale_days: 21 };
 
-/** Stub fetch; every call waits until the test resolves it. */
-function heldFetch() {
+/** Stub fetch until the test supplies each response. */
+function heldFetch(t) {
+  const originalFetch = globalThis.fetch;
   const calls = [];
+  let closed = false;
   globalThis.fetch = (path, init) => new Promise((resolve, reject) => {
+    if (closed) {
+      reject(new TypeError('Test finished'));
+      return;
+    }
     const call = { path, init, body: init.body ? JSON.parse(init.body) : null };
     call.resolve = (reply) => { call.done = true; resolve(reply); };
     call.reject = (error) => { call.done = true; reject(error); };
     calls.push(call);
+  });
+  t.after(async () => {
+    // Release a held read and any queued follow-up even if an assertion failed.
+    closed = true;
+    for (const call of calls) {
+      if (!call.done) call.reject(new TypeError('Test finished'));
+    }
+    await flush();
+    globalThis.fetch = originalFetch;
   });
   return calls;
 }
 
 async function seed(items, version) {
   // A fresh snapshot can start at any version and clears the previous refresh.
-  // Its read sequence and every subsequent one follow any previous takeover.
   st.state.phase = 'loading';
   st.state.inFlight = 0;
   st.state.unconfirmed = [];
@@ -169,7 +183,7 @@ test('a capture that renumbers a restored column refreshes the board order', asy
   ];
   const captured = { id: 'captured', status: 'next', position: 1024 };
   await seed(restored, before);
-  const calls = heldFetch();
+  const calls = heldFetch(t);
 
   const write = st.mutate({
     method: 'POST', path: '/api/items', body: { fields: { title: 'Capture', status: 'next' } },
@@ -194,7 +208,7 @@ test('a rebalance refresh that gets HTTP 503 retries on a same-version poll', as
   const restored = { id: 'restored', status: 'next', position: -(2 ** 63) + 2560 };
   const captured = { id: 'captured', status: 'next', position: 1024 };
   await seed([restored], 5);
-  const calls = heldFetch();
+  const calls = heldFetch(t);
 
   const write = st.mutate({ method: 'POST', path: '/api/items', body: { fields: { title: 'Capture' } } });
   calls[0].resolve(ok({ item: captured, state_version: 6, positions_rebalanced: true }));
@@ -225,13 +239,13 @@ test('a rebalance refresh that gets HTTP 503 retries on a same-version poll', as
   await poll;
 });
 
-test('a failed restore refresh retries on a same-version poll', async (t) => {
+test('a bulk restore refresh that gets HTTP 503 retries on a same-version poll', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const displaced = { id: 'displaced', title: 'Displaced' };
   const items = Array.from({ length: 5001 }, (_, i) => ({ id: `restored-${i}`, title: `Restored ${i}` }));
   const name = 'backup-20261114T120000Z.json';
   await seed([displaced], 5);
-  const calls = heldFetch();
+  const calls = heldFetch(t);
 
   const restore = st.mutate({ method: 'POST', path: '/api/backups/restore', body: { name, confirm: 'replace' } });
   assert.equal(calls[0].path, '/api/backups/restore');
@@ -247,6 +261,7 @@ test('a failed restore refresh retries on a same-version poll', async (t) => {
   assert.deepEqual(st.state.items, [displaced]);
 
   const retry = st.checkServer();
+  assert.equal(calls[2]?.path, '/api/version');
   calls[2].resolve(ok({ state_version: 6 }));
   await flush();
   assert.equal(calls[3]?.path, '/api/state');
@@ -262,175 +277,210 @@ test('a failed restore refresh retries on a same-version poll', async (t) => {
   await poll;
 });
 
-test('a standalone restore schedules a refresh and a stale snapshot leaves it pending', async (t) => {
+test('a standalone restore schedules a snapshot refresh', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const displaced = { id: 'displaced' };
   const restored = { id: 'restored' };
   await seed([displaced], 5);
-  const calls = heldFetch();
+  const calls = heldFetch(t);
 
   const restore = st.mutate({ method: 'POST', path: '/api/backups/restore',
     body: { name: 'backup-20261114T120000Z.json', confirm: 'replace' } });
   calls[0].resolve(ok({ mode: 'replace', imported: 1, skipped: 0, backup: 'undo.json', state_version: 6 }));
   await restore;
-  t.mock.timers.tick(250);
-  assert.equal(calls[1]?.path, '/api/state');
-  calls[1].resolve(ok({ items: [displaced], settings: SETTINGS, state_version: 5 }));
-  await flush();
   assert.equal(st.state.version, 6);
   assert.deepEqual(st.state.items, [displaced]);
-
-  const poll = st.checkServer();
-  calls[2].resolve(ok({ state_version: 6 }));
+  t.mock.timers.tick(250);
+  assert.equal(calls[1]?.path, '/api/state');
+  calls[1].resolve(ok({ items: [restored], settings: SETTINGS, state_version: 6 }));
   await flush();
-  assert.equal(calls[3]?.path, '/api/state');
-  calls[3].resolve(ok({ items: [restored], settings: SETTINGS, state_version: 6 }));
-  await poll;
   assert.deepEqual(st.state.items, [restored]);
 });
 
-for (const refreshPending of [false, true]) {
-  const condition = refreshPending ? 'with a pending refresh' : 'without a pending refresh';
-  test(`a delayed read cannot undo a workspace takeover ${condition}`, async (t) => {
+for (const pendingRestore of [false, true]) {
+  const condition = pendingRestore ? 'with a pending restore refresh' : 'without a pending refresh';
+  test(`a takeover from v12 through v11 back to v12 waits for the old read ${condition}`, async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const oldCard = { id: 'old', title: 'Old workspace' };
     const newCard = { id: 'new', title: 'New workspace' };
-    await seed([oldCard], refreshPending ? 11 : 12);
-    if (refreshPending) {
-      const writes = heldFetch();
+    await seed([oldCard], pendingRestore ? 11 : 12);
+    const calls = heldFetch(t);
+    if (pendingRestore) {
       const restore = st.mutate({ method: 'POST', path: '/api/backups/restore',
         body: { name: 'backup-20261114T120000Z.json', confirm: 'replace' } });
-      writes[0].resolve(ok({ mode: 'replace', imported: 1, skipped: 0, backup: 'undo.json', state_version: 12 }));
+      calls[0].resolve(ok({ mode: 'replace', imported: 1, skipped: 0, backup: 'undo.json', state_version: 12 }));
       await restore;
     }
     assert.equal(st.state.version, 12);
-    const calls = heldFetch();
+
+    const start = calls.length;
     const delayed = st.load({ quiet: true });
-    assert.equal(calls[0]?.path, '/api/state');
+    const oldRead = calls[start];
+    assert.equal(oldRead?.path, '/api/state');
 
     const refresh = st.checkServer();
-    assert.equal(calls[1]?.path, '/api/version');
-    calls[1].resolve(ok({ state_version: 2 }));
+    const version = calls[start + 1];
+    assert.equal(version?.path, '/api/version');
+    version.resolve(ok({ state_version: 11 }));
     await flush();
-    assert.equal(calls[2]?.path, '/api/state');
-    calls[2].resolve(ok({ items: [newCard], settings: SETTINGS, state_version: 2 }));
-    await refresh;
-    assert.equal(st.state.version, 2);
-    assert.deepEqual(st.state.items, [newCard]);
+    assert.equal(calls.length, start + 2, 'the takeover read waits for the old workspace read');
 
-    calls[0].resolve(ok({ items: [oldCard], settings: SETTINGS, state_version: 12 }));
+    oldRead.resolve(ok({ items: [oldCard], settings: SETTINGS, state_version: 13 }));
     await delayed;
-    assert.equal(st.state.version, 2);
+    assert.equal(st.state.version, 13);
+    assert.deepEqual(st.state.items, [oldCard]);
+    assert.equal(calls[start + 2]?.path, '/api/state');
+    calls[start + 2].resolve(ok({ items: [newCard], settings: SETTINGS, state_version: 12 }));
+    await refresh;
+    assert.equal(st.state.version, 12);
     assert.deepEqual(st.state.items, [newCard]);
     assert.equal(st.state.byId.has(oldCard.id), false);
     assert.equal(st.state.connection, 'online');
 
     const poll = st.checkServer();
-    assert.equal(calls[3]?.path, '/api/version');
-    calls[3].resolve(ok({ state_version: 2 }));
+    assert.equal(calls[start + 3]?.path, '/api/version');
+    calls[start + 3].resolve(ok({ state_version: 12 }));
     await flush();
-    assert.equal(calls.length, 4, 'the new workspace is current');
+    assert.equal(calls.length, start + 4, 'the new workspace is current');
     await poll;
   });
 }
 
-test('a takeover snapshot must reach the version observed by the poll', async () => {
+test('a poll adopts the workspace returned after the version check', async (t) => {
   const oldCard = { id: 'old' };
   await seed([oldCard], 12);
-  const calls = heldFetch();
+  const calls = heldFetch(t);
 
   const poll = st.checkServer();
   calls[0].resolve(ok({ state_version: 2 }));
   await flush();
   assert.equal(calls[1]?.path, '/api/state');
-  calls[1].resolve(ok({ items: [{ id: 'stale' }], settings: SETTINGS, state_version: 1 }));
+  const newCard = { id: 'new' };
+  calls[1].resolve(ok({ items: [newCard], settings: SETTINGS, state_version: 1 }));
   await poll;
 
-  assert.equal(st.state.version, 12);
-  assert.deepEqual(st.state.items, [oldCard]);
+  assert.equal(st.state.version, 1);
+  assert.deepEqual(st.state.items, [newCard]);
 });
 
-test('a delayed takeover read cannot overwrite a newer committed read', async () => {
-  await seed([{ id: 'old' }], 12);
-  const calls = heldFetch();
+test('a concurrent load and poll coalesce into one follow-up snapshot read', async (t) => {
+  await seed([], 5);
+  const calls = heldFetch(t);
+  const first = st.load();
+  assert.equal(calls[0]?.path, '/api/state');
 
   const poll = st.checkServer();
-  calls[0].resolve(ok({ state_version: 2 }));
+  assert.equal(calls[1]?.path, '/api/version');
+  calls[1].resolve(ok({ state_version: 7 }));
   await flush();
-  assert.equal(calls[1]?.path, '/api/state');
-  const newer = st.load({ quiet: true });
-  const edited = { id: 'edited' };
-  calls[2].resolve(ok({ items: [edited], settings: SETTINGS, state_version: 13 }));
-  await newer;
+  const queued = st.load({ quiet: true });
+  assert.equal(st.load({ quiet: true }), queued);
+  assert.equal(calls.length, 2, 'only the first snapshot request is in flight');
 
-  calls[1].resolve(ok({ items: [{ id: 'another-workspace' }], settings: SETTINGS, state_version: 2 }));
+  const card = { id: 'card', title: 'First edit' };
+  calls[0].resolve(ok({ items: [card], settings: SETTINGS, state_version: 6 }));
+  await first;
+  assert.equal(st.state.version, 6);
+  assert.deepEqual(st.state.items, [card]);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2]?.path, '/api/state');
+
+  const edited = { ...card, title: 'Latest edit' };
+  calls[2].resolve(ok({ items: [edited], settings: SETTINGS, state_version: 7 }));
+  await Promise.all([poll, queued]);
+  assert.equal(st.state.version, 7);
+  assert.deepEqual(st.state.items, [edited]);
+
+  const current = st.checkServer();
+  assert.equal(calls[3]?.path, '/api/version');
+  calls[3].resolve(ok({ state_version: 7 }));
+  await flush();
+  assert.equal(calls.length, 4, 'the follow-up satisfied all queued refreshes');
+  await current;
+});
+
+test('a queued refresh stays pending across a snapshot commit and a failed follow-up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await seed([], 5);
+  const calls = heldFetch(t);
+  const captured = { id: 'card', title: 'Capture' };
+  const capture = st.mutate({ method: 'POST', path: '/api/items', body: {} });
+  calls[0].resolve(ok({ item: captured, state_version: 6, positions_rebalanced: true }));
+  await capture;
+  t.mock.timers.tick(250);
+  assert.equal(calls[1]?.path, '/api/state');
+
+  const poll = st.checkServer();
+  calls[2].resolve(ok({ state_version: 6 }));
+  await flush();
+  assert.equal(calls.length, 3);
+
+  const refreshed = { ...captured, position: 1024 };
+  calls[1].resolve(ok({ items: [refreshed], settings: SETTINGS, state_version: 6 }));
+  await flush();
+  assert.deepEqual(st.state.items, [refreshed]);
+  assert.equal(calls[3]?.path, '/api/state');
+  calls[3].resolve({ ok: false, status: 503, json: async () => ({ error: 'unavailable' }) });
   await poll;
-  assert.equal(st.state.version, 13);
+
+  const retry = st.checkServer();
+  calls[4].resolve(ok({ state_version: 6 }));
+  await flush();
+  assert.equal(calls[5]?.path, '/api/state', 'the first commit kept the queued refresh pending');
+  const edited = { ...refreshed, title: 'External edit' };
+  calls[5].resolve(ok({ items: [edited], settings: SETTINGS, state_version: 7 }));
+  await retry;
+  assert.equal(st.state.version, 7);
   assert.deepEqual(st.state.items, [edited]);
 });
 
-test('a delayed scheduled refresh cannot overwrite a newer committed poll', async (t) => {
+test('an initial load finishes before its quiet follow-up can recover from an error', async (t) => {
+  st.state.phase = 'error';
+  const calls = heldFetch(t);
+  const initial = st.load();
+  assert.equal(st.state.phase, 'loading');
+  const queued = st.load();
+  assert.equal(calls.length, 1);
+
+  calls[0].resolve({ ok: false, status: 503, json: async () => ({ error: 'unavailable' }) });
+  await initial;
+  assert.equal(st.state.phase, 'error');
+  assert.match(st.state.loadError, /503/);
+  assert.equal(calls[1]?.path, '/api/state');
+  calls[1].resolve(ok({ items: [], settings: SETTINGS, state_version: 2 }));
+  await queued;
+  assert.equal(st.state.phase, 'ready');
+  assert.equal(st.state.loadError, null);
+  assert.equal(st.state.version, 2);
+  assert.deepEqual(st.state.items, []);
+});
+
+test('a queued load defers its snapshot until an active write settles', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const captured = { id: 'card', title: 'Capture' };
-  const edited = { ...captured, title: 'External edit' };
-  for (const [delayedVersion, committedVersion] of [[6, 7], [7, 7], [6, 6]]) {
-    await seed([], 5);
-    const calls = heldFetch();
-    const capture = st.mutate({ method: 'POST', path: '/api/items', body: {} });
-    calls[0].resolve(ok({ item: captured, state_version: 6, positions_rebalanced: true }));
-    await capture;
-    t.mock.timers.tick(250);
-    assert.equal(calls[1].path, '/api/state');
+  const original = { id: 'card', title: 'Old title' };
+  await seed([original], 5);
+  const calls = heldFetch(t);
+  const first = st.load();
+  const queued = st.load();
+  const write = st.mutate({ method: 'PATCH', path: '/api/items/card', body: {} });
+  assert.deepEqual(calls.map((call) => call.path), ['/api/state', '/api/items/card']);
 
-    const poll = st.checkServer();
-    calls[2].resolve(ok({ state_version: 6 }));
-    await flush();
-    assert.equal(calls[3]?.path, '/api/state');
-    calls[3].resolve(ok({ items: [edited], settings: SETTINGS, state_version: committedVersion }));
-    await poll;
-    const committed = st.state.items;
-    assert.deepEqual(committed, [edited]);
+  calls[0].resolve(ok({ items: [], settings: SETTINGS, state_version: 5 }));
+  await first;
+  await flush();
+  assert.equal(calls.length, 2);
+  await queued;
+  assert.deepEqual(st.state.items, [original], 'the overlapping snapshot was discarded');
+  t.mock.timers.tick(250);
+  assert.equal(calls.length, 2, 'the scheduled refresh also waits for the write');
 
-    const delayed = delayedVersion < committedVersion ? captured : edited;
-    calls[1].resolve(ok({ items: [delayed], settings: SETTINGS, state_version: delayedVersion }));
-    await flush();
-    assert.equal(st.state.version, committedVersion);
-    assert.equal(st.state.items, committed, `delayed version ${delayedVersion} must not commit`);
-    assert.deepEqual(st.getItem(edited.id), edited);
-  }
-});
-
-test('an earlier-started read can commit a strictly newer snapshot', async () => {
-  await seed([], 5);
-  const calls = heldFetch();
-  const earlier = st.load();
-  const later = st.load();
-
-  const first = { id: 'card', title: 'First edit' };
-  calls[1].resolve(ok({ items: [first], settings: SETTINGS, state_version: 6 }));
-  await later;
-  assert.equal(st.state.version, 6);
-
-  const latest = { ...first, title: 'Latest edit' };
-  calls[0].resolve(ok({ items: [latest], settings: SETTINGS, state_version: 7 }));
-  await earlier;
-  assert.equal(st.state.version, 7);
-  assert.deepEqual(st.state.items, [latest]);
-});
-
-test('a later-started read cannot roll back a committed version', async () => {
-  const stale = { id: 'card', title: 'Old title' };
-  await seed([stale], 5);
-  const calls = heldFetch();
-  const earlier = st.load();
-  const later = st.load();
-
-  const edited = { ...stale, title: 'Edited title' };
-  calls[0].resolve(ok({ items: [edited], settings: SETTINGS, state_version: 6 }));
-  await earlier;
-  calls[1].resolve(ok({ items: [stale], settings: SETTINGS, state_version: 5 }));
-  await later;
-
+  const edited = { ...original, title: 'Edited title' };
+  calls[1].resolve(ok({ item: edited, state_version: 6 }));
+  await write;
+  t.mock.timers.tick(250);
+  assert.equal(calls[2]?.path, '/api/state');
+  calls[2].resolve(ok({ items: [edited], settings: SETTINGS, state_version: 6 }));
+  await flush();
   assert.equal(st.state.version, 6);
   assert.deepEqual(st.state.items, [edited]);
 });
@@ -440,7 +490,7 @@ test('a snapshot across another confirmed write keeps the rebalance refresh pend
   const original = { id: 'a', revision: 3, title: 'old', position: -(2 ** 63) };
   const captured = { id: 'b', revision: 1, title: 'captured', position: 1024 };
   await seed([original], 5);
-  const calls = heldFetch();
+  const calls = heldFetch(t);
   const capture = st.mutate({ method: 'POST', path: '/api/items', body: {} });
   calls[0].resolve(ok({ item: captured, state_version: 6, positions_rebalanced: true }));
   await capture;
@@ -469,11 +519,11 @@ test('a snapshot across another confirmed write keeps the rebalance refresh pend
   assert.equal(calls.length, 5, 'the committed snapshot satisfies the scheduled refresh');
 });
 
-test('a refresh wanted while another write is in flight is retried, not dropped', async () => {
+test('a refresh wanted while another write is in flight is retried, not dropped', async (t) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     await seed([], 5);
-    const calls = heldFetch();
+    const calls = heldFetch(t);
     const first = st.mutate({ method: 'POST', path: '/api/items', body: {} });
     const second = st.mutate({ method: 'POST', path: '/api/items', body: {} });
     await flush();
@@ -516,12 +566,12 @@ async function answerAll(calls, version, respond = null) {
 
 const decode = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
 
-test('reconnecting with a pending restore refresh immediately adopts a lower-version workspace', async (t) => {
+test('reconnecting after a restore refresh fails adopts v2 after polling v12', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const displaced = { id: 'displaced' };
   const restored = { id: 'restored' };
   await seed([displaced], 11);
-  const calls = heldFetch();
+  const calls = heldFetch(t);
 
   const restore = st.mutate({ method: 'POST', path: '/api/backups/restore',
     body: { name: 'backup-20261114T120000Z.json', confirm: 'replace' } });
@@ -537,7 +587,7 @@ test('reconnecting with a pending restore refresh immediately adopts a lower-ver
 
   const reconnect = st.checkServer();
   assert.equal(calls[2]?.path, '/api/version');
-  calls[2].resolve(ok({ state_version: 2 }));
+  calls[2].resolve(ok({ state_version: 12 }));
   await flush();
   assert.equal(calls[3]?.path, '/api/state');
   calls[3].resolve(ok({ items: [restored], settings: SETTINGS, state_version: 2 }));
@@ -553,10 +603,10 @@ test('reconnecting with a pending restore refresh immediately adopts a lower-ver
   await poll;
 });
 
-test('a confirmed replay invalidates a lower version observed while reconnecting', async (t) => {
+test('a confirmed replay is followed by a fresh workspace snapshot', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   await seed([], 12);
-  const calls = heldFetch();
+  const calls = heldFetch(t);
 
   const write = st.mutate({ method: 'POST', path: '/api/items', body: {} });
   calls[0].reject(new TypeError('connection reset'));
@@ -571,21 +621,86 @@ test('a confirmed replay invalidates a lower version observed while reconnecting
     response: { item: saved, state_version: 13 } }));
   await flush();
   assert.equal(calls[3]?.path, '/api/state');
-  calls[3].resolve(ok({ items: [], settings: SETTINGS, state_version: 2 }));
-  await reconnect;
   assert.equal(st.state.version, 13);
   assert.deepEqual(st.state.items, [saved]);
+
+  const items = [saved, { id: 'other' }];
+  calls[3].resolve(ok({ items, settings: SETTINGS, state_version: 13 }));
+  await reconnect;
+  assert.equal(st.state.version, 13);
+  assert.deepEqual(st.state.items, items);
   assert.equal(st.state.unconfirmed.length, 0);
 });
 
-test('overlapping retries re-send every unconfirmed change once, in order', async () => {
+for (const activeRead of [false, true]) {
+  const condition = activeRead ? 'with an active snapshot read' : 'without an active snapshot read';
+  test(`a second reconnect joins a rejected replay and adopts v2 ${condition}`, async (t) => {
+    const oldCard = { id: 'old' };
+    const newCard = { id: 'new' };
+    await seed([oldCard], 12);
+    const calls = heldFetch(t);
+    const rejections = [];
+
+    const write = st.mutate({
+      method: 'POST', path: '/api/items', body: {},
+      onRejected: (err) => rejections.push(err.code),
+    });
+    calls[0].reject(new TypeError('connection reset'));
+    await assert.rejects(write, NetworkError);
+
+    const first = st.checkServer();
+    assert.equal(calls[1]?.path, '/api/version');
+    calls[1].resolve(ok({ state_version: 12 }));
+    await flush();
+    const replay = calls[2];
+    assert.equal(replay?.path, '/api/requests/replay');
+
+    const earlier = activeRead ? st.load({ quiet: true }) : null;
+    const earlierRead = earlier ? calls.at(-1) : null;
+    const start = calls.length;
+    const lost = st.checkServer();
+    assert.equal(calls[start]?.path, '/api/version');
+    calls[start].reject(new TypeError('connection reset'));
+    await lost;
+    assert.equal(st.state.connection, 'offline');
+
+    const second = st.checkServer();
+    assert.equal(calls[start + 1]?.path, '/api/version');
+    calls[start + 1].resolve(ok({ state_version: 2 }));
+    await flush();
+    const snapshotIndex = start + 2;
+    assert.equal(calls.length, snapshotIndex, 'the second reconnect shares the first replay');
+
+    replay.resolve({ ok: false, status: 409, json: async () => ({ error: 'replay_indeterminate' }) });
+    await flush();
+    assert.deepEqual(rejections, ['replay_indeterminate']);
+    assert.equal(st.state.unconfirmed.length, 0);
+    if (earlier) {
+      assert.equal(earlierRead.path, '/api/state');
+      assert.equal(calls.length, snapshotIndex, 'the reconnect waits for the active snapshot read');
+      earlierRead.resolve(ok({ items: [oldCard], settings: SETTINGS, state_version: 12 }));
+      await earlier;
+    }
+
+    assert.equal(calls.length, snapshotIndex + 1);
+    assert.equal(calls[snapshotIndex]?.path, '/api/state');
+    calls[snapshotIndex].resolve(ok({ items: [newCard], settings: SETTINGS, state_version: 2 }));
+    await Promise.all([first, second]);
+    assert.equal(st.state.connection, 'online');
+    assert.equal(st.state.version, 2);
+    assert.deepEqual(st.state.items, [newCard]);
+    assert.equal(st.state.byId.has(oldCard.id), false);
+  });
+}
+
+test('overlapping retries re-send every unconfirmed change once, in order', async (t) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     await seed([], 5);
     st.state.connection = 'offline';
     const entry = (requestId) => ({ requestId, method: 'POST', path: '/api/items', bodyText: '{}', sentAfterVersion: 4, label: requestId });
     st.state.unconfirmed = [entry('r1'), entry('r2')];
-    const calls = heldFetch();
+    const calls = heldFetch(t);
     const runs = [st.retryUnconfirmed(), st.retryUnconfirmed()];
     await answerAll(calls, { value: 5 });
     await Promise.all(runs);
@@ -597,11 +712,11 @@ test('overlapping retries re-send every unconfirmed change once, in order', asyn
   }
 });
 
-test('a lost write is re-sent only through replay, with its exact bytes and first-send version', async () => {
+test('a lost write is re-sent only through replay, with its exact bytes and first-send version', async (t) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     await seed([{ id: 'item000001', revision: 2, title: 'Trip “Ö”' }], 7);
-    const calls = heldFetch();
+    const calls = heldFetch(t);
     const write = st.mutate({ method: 'PATCH', path: '/api/items/item000001', body: { revision: 2, patch: { title: 'Trip “Ö”' } } });
     await flush();
     const first = calls[0];
@@ -628,11 +743,11 @@ test('a lost write is re-sent only through replay, with its exact bytes and firs
   }
 });
 
-test('routes without replay keep re-sending with the same request id', async () => {
+test('routes without replay keep re-sending with the same request id', async (t) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     await seed([], 3);
-    const calls = heldFetch();
+    const calls = heldFetch(t);
     const write = st.mutate({ method: 'POST', path: '/api/examples', body: {} });
     await flush();
     calls[0].reject(new TypeError('connection reset'));
@@ -649,11 +764,11 @@ test('routes without replay keep re-sending with the same request id', async () 
   }
 });
 
-test('an indeterminate replay rolls the projection back and is reported as unknown', async () => {
+test('an indeterminate replay rolls the projection back and is reported as unknown', async (t) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     await seed([{ id: 'item000001', revision: 2, title: 'Trip', status: 'next' }], 7);
-    const calls = heldFetch();
+    const calls = heldFetch(t);
     const write = st.mutate({
       method: 'PATCH', path: '/api/items/item000001', body: { revision: 2, patch: { status: 'done' } },
       project: () => st.projectPatch('item000001', { status: 'done' }),
@@ -676,14 +791,14 @@ test('an indeterminate replay rolls the projection back and is reported as unkno
   }
 });
 
-test('a draft whose answer was lost is re-sent through replay, even after a reload', async () => {
+test('a draft whose answer was lost is re-sent through replay, even after a reload', async (t) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     await seed([], 4);
     st.state.drafts = [];
     st.addDraft({ title: 'Call the plumber' });
     const [draft] = st.state.drafts;
-    const calls = heldFetch();
+    const calls = heldFetch(t);
     const first = st.sendDraft(draft);
     await flush();
     calls[0].reject(new TypeError('connection reset'));
@@ -710,13 +825,13 @@ test('a draft whose answer was lost is re-sent through replay, even after a relo
   }
 });
 
-test('a draft the server refused is sent normally next time', async () => {
+test('a draft the server refused is sent normally next time', async (t) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     await seed([], 4);
     st.state.drafts = [];
     st.addDraft({ title: '' });
-    const calls = heldFetch();
+    const calls = heldFetch(t);
     const first = st.sendDraft(st.state.drafts[0]);
     await flush();
     calls[0].resolve({ ok: false, status: 400, json: async () => ({ error: 'invalid', message: 'Title required.' }) });
@@ -778,7 +893,7 @@ test('undoing a change to an item that has since gone says so instead of failing
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { patchItem, undoLast } = await import('../public/js/actions.js');
   await seed([{ id: 'item000001', revision: 2, title: 'Trip' }], 5);
-  const calls = heldFetch();
+  const calls = heldFetch(t);
   const saving = patchItem(st.getItem('item000001'), { title: 'Holiday' }, { label: 'Rename' });
   await flush();
   calls[0].resolve(ok({ item: { id: 'item000001', revision: 3, title: 'Holiday' }, changed: ['title'], state_version: 6 }));
@@ -837,10 +952,10 @@ test('a second finger during a touch hold cancels the hold instead of hijacking 
 
 // ------------------------------------------------------------- date editor
 
-test('a double-clicked Add date sends one change', async () => {
+test('a double-clicked Add date sends one change', async (t) => {
   const item = { id: 'item000001', revision: 2, title: 'Trip', dates: [] };
   await seed([item], 5);
-  const calls = heldFetch();
+  const calls = heldFetch(t);
   const closed = openDateEditor({ item, defaults: { kind: 'target', precision: 'day', value: '2026-11-14' } });
   const add = doc.querySelectorAll('button').find((b) => b.textContent === 'Add date');
   add.listeners.click.forEach((fn) => fn());
