@@ -157,6 +157,8 @@ export async function createTransactionRuntime(store: StoragePort, enabled = fal
     pending.delete(p.intent.txnId);
   };
   const recover = async (): Promise<RecoveryReport> => {
+    const health = store.health();
+    if (health.mode === 'read-write' && health.pendingRecovery) return { applied: [], blocked: blocked() };
     await scan();
     const applied: string[] = [];
     for (const p of pending.values()) {
@@ -210,8 +212,8 @@ export async function createTransactionRuntime(store: StoragePort, enabled = fal
       const captured = snapshot(input);
       return gate.exclusive(async () => {
         const { ops, txnId } = captured;
-        const existing = await raw.getDocument(INTENTS + txnId);
         if (pending.get(txnId)?.reason === 'reopen-required') throw new StoreError('stream-unavailable', 'Reopen required');
+        const existing = await raw.getDocument(INTENTS + txnId);
         if (existing) {
           const intent = parseIntent(existing.value, INTENTS + txnId);
           if (intent.state === 'committed') {

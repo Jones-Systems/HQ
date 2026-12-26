@@ -12,7 +12,7 @@ import { sha256Hex } from './jcs.ts';
  *   <root>/generations/gNNNNNN/ns/<ns>/blobs/<hex[0..2]>/<hex>
  *   <root>/generations/gNNNNNN/ns/<ns>/events/<name>.jsonl
  *   <root>/generations/gNNNNNN/ns/<ns>/projections/<projection>@<name>.json
- *   <root>/generations/gNNNNNN/txn/<id>.commit   durable multi-document manifests
+ *   <root>/generations/gNNNNNN/txn/txn-<sequence>-<id>.commit   legacy names are <id>.commit
  *   <root>/snapshots/<id>/                  pre-migration snapshots (never deleted automatically)
  *   <root>/quarantine/<id>/                 preserved bytes from interrupted or repaired state
  */

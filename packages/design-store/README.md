@@ -13,9 +13,11 @@ installed app.
   on every read.
 - **Multi-document transactions** (`commit`). Each new document is first written to a fsynced
   staging file. One manifest is then published by an atomic rename; that rename is the commit
-  point. When a read-write store opens, it finishes any committed manifest and discards staging
-  files that have no manifest. Read-only opens show such a transaction as applied, without writing
-  anything.
+  point. If publication is uncertain or a later step fails during apply or cleanup, the writer sets
+  `health().pendingRecovery` and rejects further reads and writes with `integrity`. Close and reopen
+  the store before checking the outcome. A read-write open finishes committed manifests and discards
+  staging files that have no manifest. Read-only opens show committed transactions as applied without
+  writing anything.
 - **Content-addressed blobs** (`sha256:<hex>`). If you pass `expectedDigest` and the bytes don't
   match, the blob is rejected and nothing is written. Every read re-checks the digest.
   `deleteBlob` works only in evictable namespaces; authoritative blobs are immutable.
@@ -50,7 +52,8 @@ installed app.
 - **Single-writer lock.** The lock file is written in full, then hard-linked into place. A lock
   whose process is gone, or that names an earlier start of the computer, is taken over by exactly one
   process, which replaces the lock file without removing it first. When it is not certain that the
-  process is gone, the lock stays. Read-only opens skip the lock.
+  process is gone, the lock stays. Cleanup also leaves other contenders' temporary files in place
+  unless a complete lock record identifies a dead owner. Read-only opens skip the lock.
 
 ## Use
 

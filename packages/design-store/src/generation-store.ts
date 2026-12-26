@@ -131,6 +131,7 @@ export class GenerationStore implements StoragePort {
   private overlay: Map<string, OverlayEntry> | null = null;
   private overlayBroken = false;
   private pendingRecovery = false;
+  private manifestSequence = 0;
   private tick = 0;
   private queue: Promise<unknown> = Promise.resolve();
   private closed = false;
@@ -302,14 +303,26 @@ export class GenerationStore implements StoragePort {
       }
       for (const dir of stagedDirs) await syncDir(this.fs, dir, this.probe);
       const manifest: TxnManifest = { format: TXN_FORMAT, id, entries };
-      const manifestPath = join(this.paths.txnDir(), `${id}.commit`);
+      // Both recovery and the read-only overlay sort by name. Legacy hex names come first.
+      // Every writer drains prior manifests on open, so the sequence only needs to span this handle.
+      const sequence = String(++this.manifestSequence).padStart(16, '0');
+      const manifestPath = join(this.paths.txnDir(), `txn-${sequence}-${id}.commit`);
       await this.ensure(this.paths.txnDir());
-      await writeAtomic(this.fs, manifestPath, canonicalBytes(manifest), this.probe);
-      await this.applyManifest(manifest);
-      await this.fs.unlink(manifestPath);
-      await syncDir(this.fs, this.paths.txnDir(), this.probe);
-      for (const item of staged) await this.recordCacheWrite(item.config, item.target, item.bytes.length);
-      for (const entry of entries) if (entry.kind === 'delete') this.caches.get(entry.namespace)?.delete(this.abs(entry.target));
+      let published = false;
+      try {
+        await writeAtomic(this.fs, manifestPath, canonicalBytes(manifest), this.probe);
+        published = true;
+        await this.applyManifest(manifest);
+        await this.fs.unlink(manifestPath);
+        await syncDir(this.fs, this.paths.txnDir(), this.probe);
+        for (const item of staged) await this.recordCacheWrite(item.config, item.target, item.bytes.length);
+        for (const entry of entries) if (entry.kind === 'delete') this.caches.get(entry.namespace)?.delete(this.abs(entry.target));
+      } catch (error) {
+        // writeAtomic can fail syncing the directory after the commit rename. Only a
+        // confirmed pre-publication failure is safe to retry on this handle.
+        this.pendingRecovery = published || await this.fs.stat(manifestPath).then((stat) => stat !== null, () => true);
+        throw error;
+      }
       return { transactionId: id, documents, deleted };
     });
   }
@@ -602,6 +615,9 @@ export class GenerationStore implements StoragePort {
 
   private assertOpen(): void {
     if (this.closed) throw new StoreError('closed', 'The store is closed');
+    if (this.mode === 'read-write' && this.pendingRecovery) {
+      throw integrity('Transaction recovery required. Close and reopen the store before continuing.');
+    }
   }
 
   private assertWritable(): void {
@@ -692,6 +708,7 @@ export class GenerationStore implements StoragePort {
     const dirs = new Set<string>();
     for (const entry of manifest.entries) {
       const target = this.abs(entry.target);
+      const dir = dirname(target);
       if (entry.kind === 'put') {
         const staged = this.abs(entry.staged);
         if (await this.fs.stat(staged)) {
@@ -702,10 +719,11 @@ export class GenerationStore implements StoragePort {
             throw integrity(`Transaction ${manifest.id} cannot be completed: staged document for ${entry.namespace}/${entry.key} is missing`, { transaction: manifest.id });
           }
         }
-      } else {
-        await unlinkIfPresent(this.fs, target);
+      } else if (!(await unlinkIfPresent(this.fs, target))) {
+        // Replay may follow a successful unlink before fsync. Sync the directory if it exists.
+        if (!(await this.fs.stat(dir))) continue;
       }
-      dirs.add(dirname(target));
+      dirs.add(dir);
     }
     for (const dir of dirs) await syncDir(this.fs, dir, this.probe);
   }

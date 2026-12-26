@@ -97,6 +97,41 @@ describe('schema migrations', () => {
     await store.close();
   });
 
+  it('refuses to publish a working copy when a migration catches a partially applied commit', async (t) => {
+    const root = await seedV1(t);
+    const live = liveGenerationDir(root);
+    const before = treeContent(live);
+    const failure = new Error('second staged rename failed');
+    let renames = 0;
+    const fs: StoreFs = {
+      ...nodeFs,
+      async rename(from, to) {
+        if (from.includes('.stage-') && ++renames === 2) throw failure;
+        await nodeFs.rename(from, to);
+      },
+    };
+    const step: Migration = {
+      ...renameTitle,
+      async run({ store }) {
+        await assert.rejects(store.commit([
+          { op: 'put', namespace: WORKSPACE, key: key('projects/a'), value: { title: 'Alpha' } },
+          { op: 'put', namespace: WORKSPACE, key: key('projects/b'), value: { title: 'Beta' } },
+        ]), (error) => error === failure);
+        assert.equal(store.health().pendingRecovery, true);
+      },
+    };
+    await assert.rejects(open(root, { schemaVersion: 2, migrations: [step], fs }), (error) =>
+      isStoreError(error, 'migration-failed') && isStoreError(error.cause, 'integrity'));
+    assert.equal(liveGenerationDir(root), live);
+    assert.deepEqual(treeContent(live), before);
+    const retry = await open(root, { schemaVersion: 2, migrations: [renameTitle] });
+    try {
+      assert.deepEqual(await projects(retry.store), { 'projects/a': { title: 'Alpha' }, 'projects/b': { title: 'Beta' } });
+    } finally {
+      await retry.store.close();
+    }
+  });
+
   it('restores from the snapshot when a failing migration damaged live data outside its port', async (t) => {
     const root = await seedV1(t);
     const live = liveGenerationDir(root);
