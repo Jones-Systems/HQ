@@ -430,6 +430,39 @@ describe('large accepted PNGs get a deterministic thumbnail in the same atomic i
     assert.deepEqual(f.notified, [1]);
   });
 
+  it('atomically links a deterministic thumbnail for a 16-bit RGB PNG over the cap', async () => {
+    const f = setup();
+    const [width, height] = [640, 560];
+    const pixel = Uint8Array.of(0x00, 0x81, 0x80, 0x80, 0xff, 0x00);
+    const samples = new Uint8Array(width * height * pixel.length);
+    for (let i = 0; i < samples.length; i += pixel.length) samples.set(pixel, i);
+    const bytes = buildPng({ width, height, colorType: 2, depth: 16, samples, level: 0 });
+    assert.ok(bytes.byteLength > MIB2);
+
+    f.pick({ name: 'rgb16.png', mediaType: 'image/png', bytes });
+    await f.controller.choose();
+    await f.controller.apply();
+    assert.equal(f.controller.getState().status, 'applied', f.controller.getState().message ?? '');
+    assert.equal(f.commitCount(), 1);
+    assert.equal(f.double.count('doc.put'), 0);
+    const ops = f.double.commits[0]!.ops;
+    assert.equal(blobsOf(ops).length, 2, 'the import carries the source and its thumbnail');
+    const [thumb] = thumbnailOf(ops, bytes);
+    assert.ok(thumb);
+    assert.ok(ops.findIndex((op) => op.op === 'put-document' && op.key === CONTENT_DOCUMENT) > ops.indexOf(thumb));
+
+    const version = (await f.content()).versions[0]!;
+    assert.equal(version.capture.captureDigest, sha(bytes));
+    // These samples rescale to a solid [1, 128, 254, 255] thumbnail.
+    assert.deepEqual(version.thumbnail, {
+      digest: 'sha256:f2e5f01cf084e3dbc6b70bfd0839d6ab30cf1c9bbf3e978643dfa9fe92631349',
+      mediaType: 'image/png', bytes: 918_090, w: 512, h: 448,
+    });
+    const resolved = await createWorkspaceThumbnailPort(f.documents).readThumbnail(version.thumbnail!, new AbortController().signal);
+    assert.equal(sha(resolved.bytes), version.thumbnail!.digest);
+    assert.deepEqual(resolved.bytes, thumb.bytes);
+  });
+
   it('keeps rights, provenance and deterministic IDs on the imports records; the thumbnail is a pure function of the image', async () => {
     const [a, b] = [setup(), setup()];
     const file = large('poster.png', 3);
