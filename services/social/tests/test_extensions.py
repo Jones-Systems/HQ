@@ -46,15 +46,52 @@ class Extensions(ServiceTestCase):
         self.assertEqual(source['sha256'], hashlib.sha256(body['text'].encode()).hexdigest())
         self.assertNotIn('content', source)
         self.assertEqual(source['status'], 'stale')
+        self.assertEqual(source['used_by_runs'], [])
         self.assertEqual(self.post('/api/sources', body).status, 409)
         self.assertEqual(self.get('/api/sources/' + source['id']).json['content'], [{'title': 'Example'}])
         run = self.post('/api/runs', dict(tool='x-studio', input={}, source_ids=[source['id']])).json
         self.assertEqual(run['source_ids'], [source['id']])
         self.assertEqual(self.get('/api/workspace').json['sources'][0]['used_by_runs'], [run['id']])
-        self.assertEqual(self.post('/api/sources/' + source['id'] + '/archive', {'archived': 1}).status, 200)
+        archived = self.post('/api/sources/' + source['id'] + '/archive', {'archived': 1})
+        self.assertEqual(archived.status, 200)
+        self.assertEqual(archived.json['used_by_runs'], [run['id']])
         self.assertEqual(self.post('/api/runs', dict(tool='x-studio', input={}, source_ids=[source['id']])).status, 400)
         self.restart()
-        self.assertEqual(self.get('/api/sources/' + source['id']).json['archived'], 1)
+        persisted = self.get('/api/sources/' + source['id']).json
+        self.assertEqual(persisted['archived'], 1)
+        self.assertEqual(persisted['used_by_runs'], [run['id']])
+
+    def test_workspace_batches_the_latest_500_sources_with_full_run_history(self):
+        store = self.service.store
+        now = self.service.now()
+        source_ids = [f'{index:032x}' for index in range(501)]
+        archived_id, newest_id = source_ids[1], source_ids[-1]
+        for index, source_id in enumerate(source_ids):
+            content = [index]
+            raw = json.dumps(content).encode()
+            store.put_extension('source', dict(
+                id=source_id, name=f'Synthetic feed {index}', kind='feed-items', file_name='feed.json',
+                sha256=hashlib.sha256(raw).hexdigest(), bytes=len(raw), records=len(content), as_of=None,
+                imported_at=now, archived=int(source_id == archived_id), content=content))
+        old_run = 'old-run'
+        store.insert_run(old_run, 'x-studio', False, '2020-01-01T00:00:00+00:00', [archived_id, newest_id])
+        for index in range(200):
+            store.insert_run(f'run-{index}', 'x-studio', False, now)
+
+        with (mock.patch.object(store, 'source_runs_batch', wraps=store.source_runs_batch) as batch,
+              mock.patch.object(store, 'source_runs', wraps=store.source_runs) as single):
+            reply = self.get('/api/workspace')
+        self.assertEqual(reply.status, 200, reply.body)
+        workspace = reply.json
+        visible_ids = list(reversed(source_ids[1:]))
+        batch.assert_called_once_with(visible_ids)
+        single.assert_not_called()
+        self.assertEqual([row['id'] for row in workspace['sources']], visible_ids)
+        self.assertEqual(len(workspace['runs']), 200)
+        self.assertNotIn(old_run, [run['id'] for run in workspace['runs']])
+        for row in workspace['sources']:
+            self.assertEqual(row['archived'], int(row['id'] == archived_id))
+            self.assertEqual(row['used_by_runs'], [old_run] if row['id'] in (archived_id, newest_id) else [])
 
     def test_source_parse_shape_filename_and_unknown_keys_reject_without_persistence(self):
         base = dict(name='Example', kind='feed-items', file_name='feed.json', text='[]', as_of='')

@@ -138,16 +138,19 @@ class Extensions:
         self.store.put_extension(kind, row)
         return row
 
-    def metadata(self, row):
+    def metadata(self, row, *, used_by_runs: list[str] | None = None):
         result = {k: v for k, v in row.items() if k != 'content'}
         as_of = date_value(row['as_of'])
         age = max(0, (self.service._clock() - as_of).days) if as_of else None
         result.update(age_days=age, status='stale' if as_of and (self.service._clock() - as_of).total_seconds() > 30 * 86400 else 'valid',
-                      used_by_runs=self.store.source_runs(row['id']))
+                      used_by_runs=self.store.source_runs(row['id']) if used_by_runs is None else used_by_runs)
         return result
 
     def snapshot(self):
-        result = {'sources': [self.metadata(r) for r in self.rows('source')[:500]]}
+        with self.store._lock:
+            sources = self.rows('source')[:500]
+            runs_by_source = self.store.source_runs_batch([row['id'] for row in sources])
+        result = {'sources': [self.metadata(row, used_by_runs=runs_by_source[row['id']]) for row in sources]}
         if self.publishing == 'simulator':
             with self.store._lock:
                 requests = self.rows('request')
