@@ -11000,7 +11000,7 @@
    "states": [
     "Non-sample Projects shows the panel for an open session, external choices, catalog choices without an active project or a connection error. Flows can show it for a session, an eligible source or an error",
     "Choose a grouped website or prototype and check the capture destination. Open live preview and Resume recheck the target and need desktop support. An unavailable bookmark retains its source identity. Missing, offline, conflicting and unavailable entries explain why",
-    "Back, Forward and Go navigate within the site. Resize preview reopens the current route at Phone, Tablet, Desktop or Wide. In-session page history is separate from the bookmark",
+    "Back, Forward and Go navigate within the site. Frames and resources can use non-public addresses only at the preview’s own origin. Resize preview reopens the current route at Phone, Tablet, Desktop or Wide. In-session page history is separate from the bookmark",
     "The stage fits at up to 100%. Review sits beside it at 1180 px or when a narrower stage retains enough scale. Out-of-view, hidden, editing and overlay states hide the native surface",
     "Browse is the default. Pick and Cite require both a qualified session and agent support. The desktop host gates normal enablement on macOS. Crashes require close and reopen. Unknown outcomes hold further operations",
     "Unsent review and comment text belongs to its exact capture. The sample and missing revisions keep drafts in memory. Conflicts and uncertain writes preserve text for recovery",
@@ -15040,7 +15040,7 @@
     "typed text stays in its field, and on this device where storage is available, until the Planner confirms it or it is discarded; only the text as it is now is sent, and text left while an earlier save is outstanding is sent after it; text HQ finds on this device when it opens stays in its field and is sent only with Send or after it is changed (leaving the field unchanged sends nothing); text another window left in the same field follows once the first is settled; a queued pick or list that needs a choice appears here with its value (Keep mine / Discard)",
     "changed elsewhere and archived banners; item missing from the snapshot title; loading the Planner",
     "a pick, step or date shows at once while its save is on its way, and quick edits to one list are sent in order; an open date form or a step being typed that was changed or removed elsewhere asks (Keep mine / Use theirs) before it is saved, and the date form closes then because the notice keeps its dates; an unfinished date, step or link form belongs to its card and goes when another card or none is open",
-    "Design review links use a neutral snapshot. Work separates links for the active Design project from ordinary workspace links and read-only entries",
+    "Design review links use a neutral snapshot. Work separates links for the active Design project from ordinary workspace links and read-only entries. Saved Planner references open only with a valid HTTP or HTTPS address. Other references display their label or address as plain text",
     "The card scroll area leaves room for overlapping confirmations. Scroll to Archive and the planning note while Inbox Undo remains available"
    ],
    "keyboard": [
@@ -16514,7 +16514,7 @@
    ],
    "states": [
     "Project tiles and Discovery consume bounded display metadata. Identity, generation and duplicate checks can exclude a row. A fresh listing becomes stale if HQ has not confirmed it in the last 15 minutes",
-    "A failed read can leave saved metadata visible. Interactive choices require a separate eligible target. Duplicate, stale, missing, offline or unverified sources can block launch. A remote Jones entry cannot direct the preview to a device-local listener",
+    "A failed read can leave saved metadata visible. Interactive choices require a separate eligible target. Duplicate, stale, missing, offline or unverified sources can block launch. Remote Jones entries cannot use non-public hostnames or IP addresses for previews or details. A gallery can use a non-public address only at its enrolled origin",
     "Open source details to inspect folder, revision and catalog status. Gallery details show the publish date apart from the last check. A source entry alone creates no saved project",
     "Gallery changes appear without a reload while HQ is on screen. Reload reads saved source snapshots. Refresh an individual remote catalog in Settings. Retrying the local folder is independent"
    ],

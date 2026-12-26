@@ -202,7 +202,9 @@ it('fences a replacement during a scan and repairs old mixed-root inventory on r
 it('gates restored and refreshed previews by their own enrollment, even when another gallery explicitly trusts loopback', async () => {
   const f = registry();
   const urls = [web, loopback, 'http://localhost:4567/', 'http://[::1]/', 'https://sub.localhost./',
-    'https://127.1/', 'https://[::ffff:127.0.0.1]/', 'http://127.0.0.1:4568/', 'https://127.0.0.1:4567/'];
+    'https://127.1/', 'https://[::ffff:127.0.0.1]/', 'http://127.0.0.1:4568/', 'https://127.0.0.1:4567/',
+    'https://project.internal./', 'https://project.local/', 'https://10.0.0.1/', 'https://100.64.0.1/',
+    'https://198.18.0.1/', 'https://[fd00::1]/', 'https://[fe80::1]/', 'https://[64:ff9b::7f00:1]/'];
   f.remote.urls = urls;
   await read(f.host, 'enrollJones', { label: 'Jones' });
   await read(f.host, 'enrollGallery', { label: 'Remote', baseUrl: gallery });
@@ -234,6 +236,16 @@ it('gates restored and refreshed previews by their own enrollment, even when ano
   await check(restarted);
   for (const { sourceId } of await read(restarted, 'status', {})) await read(restarted, 'refresh', { sourceId });
   await check(f.restart());
+});
+
+it('scopes an enrolled private gallery to its own origin for both details and previews', async () => {
+  const f = registry();
+  const page = 'https://project.internal:8443/page';
+  f.remote.urls = [page, 'https://project.internal/page', 'https://other.internal:8443/page'];
+  await read(f.host, 'enrollGallery', { label: 'Local', baseUrl: 'https://project.internal:8443/' });
+  const items = await read(f.host, 'list', {});
+  expect(items.map(item => [interactiveTarget(item)?.url, item.entry.metadata.detailsUrl]))
+    .toEqual([[page, page], [undefined, undefined], [undefined, undefined]]);
 });
 
 it('keeps missing partial entries inert, holds a changed Jones identity, and restores only confirmed projects', async () => {

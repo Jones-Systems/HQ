@@ -4,6 +4,7 @@ import { HQ_REFERENCES_FEATURE, valueContaining, type Item } from '../../core';
 import { boardItems, item, moveShape, setup, writes } from '../../board/test/fixtures';
 import { Host } from '../../board/test/host';
 import { CardDetail } from '../CardDetail';
+import { References } from '../References';
 import { createEditor, NOTES_DEBOUNCE_MS } from '../edits';
 import { keepCardClear } from '../notification-clearance';
 
@@ -576,6 +577,15 @@ describe('card detail checklist, dates and links', () => {
     expect(within(links).getByText('Social · Draft')).toBeTruthy();
     expect(within(links).getByText('Not resolved')).toBeTruthy();
     expect(within(links).getByText(/Read-only here; following it never starts anything\./u)).toBeTruthy();
+  });
+
+  it('renders only saved HTTP and HTTPS references as links and keeps other labels readable', () => {
+    const urls = ['http://example.org/', 'https://example.org/', 'javascript:void(0)', 'data:text/plain,example',
+      'VbScript:example', 'file:///example', '//example.org/', 'https://'];
+    const references = urls.map((url, i) => ({ id: `ref-${i}`, kind: 'url' as const, label: `Reference ${i}`, url }));
+    render(<References references={references} onSave={vi.fn()} />);
+    expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(urls.slice(0, 2));
+    for (const { label } of references.slice(2)) expect(screen.getByText(label).closest('a')).toBeNull();
   });
 
   it('adds a web link through the Planner and shows its validation message for a bad address', async () => {

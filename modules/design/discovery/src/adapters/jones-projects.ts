@@ -1,5 +1,6 @@
 import { hostId, rootId, isoTime, isBoundedText, type CatalogSnapshot, type HostId, type RootId, type IsoTime, type MetadataValue } from '../contract.ts';
 import { deriveSourceProjectId, normalizeRemote } from '../identity.ts';
+import { isNonPublicAddress } from '../non-public-address.ts';
 import { LOCAL_HOST_ID } from './local-directory.ts';
 
 export interface RegistryContext {
@@ -57,13 +58,7 @@ export function registryUrl(value: unknown, base?: string): string {
   return supportedUrl(registryAddress(value, base));
 }
 
-/** Compare URL-canonical hosts, including alternate IPv4 spellings and IPv4-mapped IPv6. */
-export function isJonesLocalAddress(url: URL): boolean {
-  const host = url.hostname.replace(/\.+$/u, '');
-  return ['localhost', 'localhost.localdomain', 'ip6-localhost', 'ip6-loopback'].includes(host) || host.endsWith('.localhost') || host === '0.0.0.0' || /^127\.\d+\.\d+\.\d+$/u.test(host)
-    || host === '[::]' || host === '[::1]' || /^\[::(?:ffff:)?7f[\da-f]{2}:[\da-f]{1,4}\]$/u.test(host)
-    || host === '[::ffff:0:0]';
-}
+export { isNonPublicAddress as isJonesLocalAddress };
 
 export interface JonesProjectsRead {
   readonly projects: readonly {
@@ -135,7 +130,7 @@ export async function mapJonesProjects(input: JonesProjectsRead, supplied: Regis
       scriptIds.add(scriptId);
       if (script.previewUrl != null) {
         const url = registryAddress(script.previewUrl);
-        if (context.hostId !== LOCAL_HOST_ID && isJonesLocalAddress(url)) hostLocalPreview = true;
+        if (context.hostId !== LOCAL_HOST_ID && isNonPublicAddress(url)) hostLocalPreview = true;
         else previews.add(supportedUrl(url));
       }
       if (script.autoOpenPreview !== undefined && script.autoOpenPreview !== null && typeof script.autoOpenPreview !== 'boolean') throw new TypeError('Invalid autoOpenPreview');
@@ -143,7 +138,7 @@ export async function mapJonesProjects(input: JonesProjectsRead, supplied: Regis
     const metadata: Record<string, MetadataValue> = { sourceKind: 'jones-project', launchStatus: 'unavailable', holdReason: 'Declare a preview URL in the Jones project' };
     if (hostLocalPreview) {
       metadata.experienceKind = 'website';
-      metadata.holdReason = 'Loopback points to the Jones host. Set one HTTPS preview URL reachable from this device.';
+      metadata.holdReason = 'Loopback and private addresses need a local project. Set one HTTPS preview URL with a public address.';
     } else if (previews.size === 1) {
       metadata.launchUrl = [...previews][0]!;
       metadata.experienceKind = 'website';

@@ -1,5 +1,5 @@
 import type { CatalogEntry, CatalogSnapshot, SourceStatus } from '@hq/contracts/catalog';
-import { previewTarget } from '../preview/policy.js';
+import { isNonPublicAddress, previewTarget } from '../preview/policy.js';
 
 export interface Source extends SourceStatus {
   readonly base?: string;
@@ -21,14 +21,9 @@ export function galleryBase(value: unknown): URL | null {
 function allowedAddress(source: Source, value: unknown): boolean {
   const target = previewTarget(value);
   if (!target) return false;
-  // URL canonicalizes alternate IPv4 spellings and compresses IPv6 literals.
-  const host = target.hostname.replace(/\.+$/, '');
-  const local = /(^|\.)localhost$/.test(host) || ['localhost.localdomain', 'ip6-localhost', 'ip6-loopback'].includes(host)
-    || /^127\.\d+\.\d+\.\d+$/.test(host) || host === '0.0.0.0'
-    || ['[::]', '[::1]', '[::ffff:0:0]'].includes(host) || /^\[::(?:ffff:)?7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host);
   // A local gallery (including an explicit forward) authorizes only its own origin.
   // A Jones project cannot grant access to any listener on the viewing device.
-  return !local || source.kind === 'local'
+  return !isNonPublicAddress(target) || source.kind === 'local'
     || (source.kind === 'gallery' && galleryBase(source.base)?.origin === target.origin);
 }
 
