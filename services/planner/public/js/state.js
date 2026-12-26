@@ -124,9 +124,9 @@ async function runLoad({ quiet }) {
   refreshTimer = null;
   try {
     const snapshot = await api.state();
-    if (writeSeq !== seq || state.inFlight > 0) {
-      // The snapshot may predate a write confirmed meanwhile; read again once idle.
-      setConnection('online');
+    if (writeSeq !== seq || state.inFlight > 0 || state.unconfirmed.length > 0) {
+      // The snapshot may predate a write confirmed or queued meanwhile.
+      if (!state.unconfirmed.length) setConnection('online');
       scheduleRefresh();
       return;
     }
@@ -286,6 +286,7 @@ export function projectPatch(id, patch) {
 
 let retrying = null;
 let retryLoading = false;
+let retryAgain = false;
 
 /**
  * Re-send unconfirmed changes in order, through the replay route where the
@@ -293,47 +294,52 @@ let retryLoading = false;
  */
 export function retryUnconfirmed() {
   if (!retrying) {
-    retrying = drainUnconfirmed().finally(() => { retrying = null; });
+    // Publish the shared promise before the drain can clear it on exit.
+    retrying = Promise.resolve().then(drainUnconfirmed);
   } else if (retryLoading) {
-    // This reconnect can observe a different workspace from the active read.
-    const followUp = load({ quiet: true });
-    return retrying.then((failures) => followUp.then(() => failures));
+    // Check for writes queued during the snapshot before fetching the current workspace.
+    retryAgain = true;
   }
   return retrying;
 }
 
 async function drainUnconfirmed() {
   const failures = [];
-  while (state.unconfirmed.length) {
-    const entry = state.unconfirmed[0];
-    try {
-      const result = await send(entry, true);
-      applyResult(result);
-      if (entry.restore) entry.restore.settle();
-      if (entry.onConfirmed) entry.onConfirmed(result);
-      state.lastSavedAt = new Date();
-    } catch (err) {
-      if (err instanceof NetworkError) {
-        setConnection('offline');
-        notify();
-        return failures;
-      }
-      if (entry.restore) entry.restore.rollback();
-      if (entry.onRejected) entry.onRejected(err);
-      const indeterminate = err instanceof ApiError && err.code === 'replay_indeterminate';
-      failures.push({ label: entry.label, message: indeterminate ? INDETERMINATE_MESSAGE : err.message, indeterminate });
-    }
-    const index = state.unconfirmed.indexOf(entry);
-    if (index >= 0) state.unconfirmed.splice(index, 1);
-  }
-  setConnection('online');
-  retryLoading = true;
   try {
-    await load({ quiet: true });
+    for (;;) {
+      retryAgain = false;
+      while (state.unconfirmed.length) {
+        const entry = state.unconfirmed[0];
+        try {
+          const result = await send(entry, true);
+          applyResult(result);
+          if (entry.restore) entry.restore.settle();
+          if (entry.onConfirmed) entry.onConfirmed(result);
+          state.lastSavedAt = new Date();
+        } catch (err) {
+          if (err instanceof NetworkError) {
+            setConnection('offline');
+            notify();
+            return failures;
+          }
+          if (entry.restore) entry.restore.rollback();
+          if (entry.onRejected) entry.onRejected(err);
+          const indeterminate = err instanceof ApiError && err.code === 'replay_indeterminate';
+          failures.push({ label: entry.label, message: indeterminate ? INDETERMINATE_MESSAGE : err.message, indeterminate });
+        }
+        const index = state.unconfirmed.indexOf(entry);
+        if (index >= 0) state.unconfirmed.splice(index, 1);
+      }
+      setConnection('online');
+      retryLoading = true;
+      await load({ quiet: true });
+      retryLoading = false;
+      if (!retryAgain || state.connection === 'offline') return failures;
+    }
   } finally {
     retryLoading = false;
+    retrying = null;
   }
-  return failures;
 }
 
 let onReconnect = () => {};

@@ -736,6 +736,74 @@ test('reconnecting during a reconnect snapshot reads the new workspace', async (
   assert.equal(st.state.byId.has(oldCard.id), false);
 });
 
+for (const reconnectDuringRead of [true, false]) {
+  const timing = reconnectDuringRead ? 'during the held snapshot' : 'after the held snapshot';
+  test(`a write with a lost reply is replayed when the next reconnect arrives ${timing}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const original = { id: 'item000001', title: 'Before', revision: 1 };
+    const patch = { title: 'After' };
+    const projected = { ...original, ...patch };
+    const saved = { ...projected, revision: 2 };
+    await seed([original], 12);
+    const calls = heldFetch(t);
+
+    st.state.connection = 'offline';
+    const first = st.checkServer();
+    assert.equal(calls[0]?.path, '/api/version');
+    calls[0].resolve(ok({ state_version: 12 }));
+    await flush();
+    const oldRead = calls[1];
+    assert.equal(oldRead?.path, '/api/state');
+    const oldSnapshot = ok({ items: [original], settings: SETTINGS, state_version: 12 });
+
+    const path = `/api/items/${original.id}`;
+    const write = st.mutate({
+      method: 'PATCH', path, body: { revision: original.revision, patch },
+      project: () => st.projectPatch(original.id, patch),
+    });
+    const sent = calls[2];
+    assert.equal(sent?.path, path);
+    sent.reject(new TypeError('connection reset'));
+    await assert.rejects(write, NetworkError);
+    assert.equal(st.state.connection, 'offline');
+    assert.equal(st.state.unconfirmed.length, 1);
+
+    if (!reconnectDuringRead) {
+      oldRead.resolve(oldSnapshot);
+      await first;
+      assert.equal(st.state.connection, 'offline', 'the held snapshot must preserve the offline state');
+    }
+
+    const second = st.checkServer();
+    assert.equal(calls[3]?.path, '/api/version');
+    calls[3].resolve(ok({ state_version: 13 }));
+    await flush();
+    if (reconnectDuringRead) {
+      assert.equal(calls.length, 4, 'the second reconnect waits for the active snapshot');
+      oldRead.resolve(oldSnapshot);
+      await flush();
+    }
+
+    const replay = calls[4];
+    assert.equal(replay?.path, '/api/requests/replay', 'the second reconnect replays the pending write');
+    assert.equal(replay.body.request_id, sent.init.headers['X-Request-Id']);
+    assert.deepEqual(st.getItem(original.id), projected, 'the stale snapshot preserves the pending projection');
+    replay.resolve(ok({ outcome: 'replayed', status: 200, response: { item: saved, state_version: 13 } }));
+    await flush();
+
+    const items = [saved, { id: 'other' }];
+    assert.equal(calls[5]?.path, '/api/state', 'replay is followed by a fresh snapshot');
+    calls[5].resolve(ok({ items, settings: SETTINGS, state_version: 13 }));
+    await Promise.all([first, second]);
+    assert.equal(st.state.connection, 'online');
+    assert.equal(st.state.version, 13);
+    assert.deepEqual(st.state.items, items);
+    assert.equal(st.state.unconfirmed.length, 0);
+    assert.equal(st.isPending(original.id), false);
+    assert.equal(calls.length, 6);
+  });
+}
+
 test('overlapping retries re-send every unconfirmed change once, in order', async (t) => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
