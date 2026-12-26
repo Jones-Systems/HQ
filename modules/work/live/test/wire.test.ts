@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeSnapshot, decodeVersion } from '../wire';
+import { decodeSnapshot, decodeVersion, decodeWrite } from '../wire';
 import { exchange } from './support';
 
 // The service's `api` and `request_retention` members on `GET /api/version`, and `api` on `GET /api/state`. Absent
@@ -76,5 +76,24 @@ describe('decodeSnapshot api', () => {
 
   it.each([0, -3, 1.5, '2', null])('a present but malformed api (%j) makes the state malformed', (api) => {
     expect(decodeSnapshot({ ...state, api })).toBeNull();
+  });
+});
+
+describe('decodeWrite positions_rebalanced', () => {
+  const write = exchange('03-create').response.body as Record<string, unknown>;
+
+  it('reports a column rebalance', () => {
+    expect(decodeWrite({ ...write, positions_rebalanced: true })).toMatchObject({ positionsRebalanced: true });
+  });
+
+  it('omits the decoded flag when it is absent or false', () => {
+    const ordinary = decodeWrite(write);
+    expect(ordinary).not.toBeNull();
+    expect(ordinary).not.toHaveProperty('positionsRebalanced');
+    expect(decodeWrite({ ...write, positions_rebalanced: false })).toEqual(ordinary);
+  });
+
+  it.each(['true', 0, null])('rejects a non-boolean positions_rebalanced (%j)', (flag) => {
+    expect(decodeWrite({ ...write, positions_rebalanced: flag })).toBeNull();
   });
 });

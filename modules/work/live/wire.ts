@@ -186,19 +186,22 @@ export function decodeHistory(body: unknown): HistoryEntry[] | null {
 }
 
 /**
- * A write response: `{item, changed?, state_version}`. The service's `changed` lists field names, not items; it is
- * absent on create, which always changes the new item.
+ * A write response carries the item, state version and optional `positions_rebalanced` flag.
+ * The service's `changed` lists field names and is absent on create, which always changes the new item.
  */
-export interface DecodedWrite { item: Item; changedFields: string[] | null; stateVersion: number }
+export interface DecodedWrite { item: Item; changedFields: string[] | null; stateVersion: number; positionsRebalanced?: true }
 
 export function decodeWrite(body: unknown): DecodedWrite | null {
   return decode(() => {
     need(isRecord(body), body);
     const b = body as Json;
+    const positionsRebalanced = b.positions_rebalanced;
+    need(positionsRebalanced === undefined || typeof positionsRebalanced === 'boolean', positionsRebalanced);
     return {
       item: item(b.item),
       changedFields: b.changed === undefined ? null : list(b.changed, (f) => need(isText(f), f as string)),
       stateVersion: need(isCount(b.state_version), b.state_version as number),
+      ...(positionsRebalanced === true ? { positionsRebalanced } : {}),
     };
   });
 }

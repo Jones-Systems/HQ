@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { boardColumns } from '../../board/moves';
 import {
-  createFixturePlanner, HQ_REFERENCES_FEATURE, MAX_REMEMBERED_REQUESTS, PLANNER_PORT_KEYS, PLANNER_RECOVERY_KEYS, REPLAY_FEATURE,
+  createFixturePlanner, createWorkStore, HQ_REFERENCES_FEATURE, MAX_REMEMBERED_REQUESTS, PLANNER_PORT_KEYS, PLANNER_RECOVERY_KEYS, REPLAY_FEATURE,
   type Item,
 } from '../../core';
 import { clock, describePlannerPortConformance, ids, rid } from '../../core/test/port-conformance';
@@ -639,6 +640,70 @@ describe('moves: renumbered neighbours and read-back', () => {
     expect(planner.ledger.intent(requestId)!.state).toBe('settled');
     expect(planner.ledger.unresolved()).toEqual([]);
     expect(wire.calls.filter((c) => c.route === 'move')).toHaveLength(1);
+  });
+});
+
+describe('captures that renumber a column', () => {
+  const captured = { ...CURRENT, id: 'item00000002', title: 'Captured', revision: 1 };
+  const neighbour = { ...CURRENT, position: 2048 };
+  const otherColumn = { ...CURRENT, id: 'item00000003', status: 'next' };
+  const before = {
+    // At SQLite's lowest integer position, the Planner must renumber to insert at the top.
+    items: [{ ...neighbour, position: -(2 ** 63) }, otherColumn],
+    settings: { default_tz: 'America/New_York', week_start: 'sun', stale_days: 21 },
+    state_version: 4,
+    server_time: '2026-01-15T12:00:00Z',
+  };
+  const after = { ...before, items: [captured, neighbour, otherColumn], state_version: 5 };
+  const write = { item: captured, state_version: after.state_version, positions_rebalanced: true };
+
+  it('reads back renumbered neighbours and keeps the captured card first after polling', async () => {
+    const wire = scripted({
+      state: [http(200, before), http(200, after)],
+      create: [http(201, write)],
+      version: [http(200, { state_version: after.state_version })],
+    });
+    const store = createWorkStore(createPlannerLive(wire.transport).port, { now: clock(), newRequestId: rid });
+    await store.load();
+    const outcome = await store.create({ title: captured.title });
+    await store.poll();
+
+    expect(boardColumns(store.getState().items).inbox.map((item) => item.id)).toEqual([captured.id, neighbour.id]);
+    expect(outcome).toMatchObject({
+      status: 'saved',
+      result: { item: captured, changed: [captured, neighbour], stateVersion: after.state_version, replayed: false },
+    });
+    expect(wire.routes()).toEqual(['state', 'create', 'state', 'version']);
+  });
+
+  it.each([
+    ['fails', http(503, null)],
+    ['returns an older snapshot', http(200, before)],
+  ])('marks the confirmed capture stale when read-back %s', async (_, readBack) => {
+    const wire = scripted({
+      version: [http(200, { state_version: before.state_version })],
+      create: [http(201, write)],
+      state: [readBack],
+    });
+    const { port } = createPlannerLive(wire.transport);
+
+    expect(await port.create({ title: captured.title }, rid())).toEqual({
+      item: captured, changed: [captured], stateVersion: after.state_version, replayed: false, stale: true,
+    });
+    expect(wire.routes()).toEqual(['version', 'create', 'state']);
+  });
+
+  it('skips read-back for a replayed capture', async () => {
+    const wire = scripted({
+      version: [http(200, { state_version: before.state_version })],
+      create: [{ ok: true, status: 201, body: write, replayed: true }],
+    });
+    const { port } = createPlannerLive(wire.transport);
+
+    expect(await port.create({ title: captured.title }, rid())).toEqual({
+      item: captured, changed: [captured], stateVersion: after.state_version, replayed: true,
+    });
+    expect(wire.routes()).toEqual(['version', 'create']);
   });
 });
 
