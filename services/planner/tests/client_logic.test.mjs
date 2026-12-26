@@ -154,7 +154,7 @@ test('projected board move without an anchor or place lands at the bottom, as on
 
 test('a capture that renumbers a restored column refreshes the board order', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const before = 5;
+  const before = Number.MAX_SAFE_INTEGER;
   const restored = [
     { id: 'first', status: 'next', position: -(2 ** 63) },
     { id: 'second', status: 'next', position: 0 },
@@ -163,18 +163,20 @@ test('a capture that renumbers a restored column refreshes the board order', asy
   seed(restored, before);
   const calls = heldFetch();
 
-  const write = st.mutate({ method: 'POST', path: '/api/items', body: { title: 'Capture', status: 'next' } });
+  const write = st.mutate({
+    method: 'POST', path: '/api/items', body: { fields: { title: 'Capture', status: 'next' } },
+  });
   assert.equal(calls[0].path, '/api/items');
-  calls[0].resolve(ok({ item: captured, state_version: before + 2 }));
+  calls[0].resolve(ok({ item: captured, state_version: before + 1, positions_rebalanced: true }));
   await write;
-  assert.equal(st.state.version, before + 2);
+  assert.equal(st.state.version, before + 1);
   assert.deepEqual(sortByPosition(st.state.items), [...restored, captured]);
 
   t.mock.timers.tick(250);
   await flush();
   assert.deepEqual(calls.map((c) => [c.init.method, c.path]), [['POST', '/api/items'], ['GET', '/api/state']]);
   const items = [captured, { ...restored[0], position: 2048 }, { ...restored[1], position: 3072 }];
-  calls[1].resolve(ok({ items, settings: SETTINGS, state_version: before + 2 }));
+  calls[1].resolve(ok({ items, settings: SETTINGS, state_version: before + 1 }));
   await flush();
   assert.deepEqual(sortByPosition(st.state.items), items);
 });

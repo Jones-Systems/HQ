@@ -119,12 +119,14 @@ function applyResult(result) {
   writeSeq += 1;
   if (result && result.item) upsert(result.item);
   if (result && result.settings) state.settings = result.settings;
+  let needsRefresh = Boolean(result && result.positions_rebalanced);
   if (result && typeof result.state_version === 'number') {
     const expectedOnlyOurs = result.state_version === state.version + 1;
     state.version = Math.max(state.version, result.state_version);
     // Another device changed something in between: pull the full picture.
-    if (!expectedOnlyOurs) scheduleRefresh();
+    if (!expectedOnlyOurs) needsRefresh = true;
   }
+  if (needsRefresh) scheduleRefresh();
 }
 
 let refreshTimer = null;

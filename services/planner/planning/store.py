@@ -85,8 +85,8 @@ def _next_revision(revision: int) -> int:
     return revision + 1
 
 
-def _next_state_version(version: int, *, step: int = 1) -> int:
-    next_version = version + step
+def _next_state_version(version: int) -> int:
+    next_version = version + 1
     if next_version > _SQLITE_MAX_INTEGER:
         raise StoreError(500, "counter_exhausted", "The workspace version cannot be incremented.")
     return next_version
@@ -655,14 +655,13 @@ class Store:
             cur = self._conn.cursor(factory=_MutationCursor)
             cur.execute("BEGIN IMMEDIATE")
             try:
-                version = self._version(cur)
-                next_version = _next_state_version(version)
+                next_version = _next_state_version(self._version(cur))
                 status, payload = apply(cur)
-                if cur.renumbered_positions:
-                    # A version gap makes the client reload positions missing from the response.
-                    next_version = _next_state_version(version, step=2)
                 cur.execute("UPDATE meta SET value=? WHERE key='state_version'", (str(next_version),))
                 payload["state_version"] = next_version
+                if cur.renumbered_positions:
+                    # Clients need to reload the positions of items missing from the response.
+                    payload["positions_rebalanced"] = True
                 if request_id:
                     cur.execute("INSERT INTO requests VALUES (?,?,?,?,?)",
                                 (request_id, fingerprint, status, json.dumps(payload), utc_now()))
