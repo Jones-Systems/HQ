@@ -166,7 +166,7 @@ export interface StoreHealth {
   readonly storedSchemaVersion: number;
   readonly supportedSchemaVersion: number;
   readonly generation: string;
-  /** A committed transaction awaits roll-forward (read-only opens never perform it). */
+  /** A writer needs to close and reopen for recovery, or a reader has pending manifests in its overlay. */
   readonly pendingRecovery: boolean;
   /** Directory fsync may be unavailable on some platforms; durability is then weaker. */
   readonly directoryFsync: 'supported' | 'unsupported' | 'unknown';

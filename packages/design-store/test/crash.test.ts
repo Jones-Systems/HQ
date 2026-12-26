@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { describe, it, type TestContext } from 'node:test';
 import type { BlobDigest, DocumentKey, JsonValue, StoragePort, StreamId } from '../src/contract.ts';
+import { isStoreError } from '../src/errors.ts';
 import { createFaultInjectingFs } from '../src/fault-fs.ts';
 import { nodeFs, type StoreFs } from '../src/fs.ts';
 import { documentKey, streamId } from '../src/ids.ts';
@@ -179,6 +180,133 @@ const scenarios: Record<string, Scenario> = {
     options: { namespaces: namespaces(40) },
   },
 };
+
+describe('live writer after a committed transaction fails', () => {
+  const puts = ['x', 'y'].map((name) => ({ op: 'put' as const, namespace: WORKSPACE, key: key(name), value: 1 }));
+
+  for (const fault of ['manifest sync', 'second rename', 'manifest unlink', 'cleanup sync']) {
+    it(`fences reads and writes until reopen after a failed ${fault}`, async (t) => {
+      const root = join(scratch(t), 'store');
+      const failure = Object.assign(new Error(fault), { code: 'EIO' });
+      let failed = false;
+      function failOnce(at: string) {
+        if (!failed && at === fault) {
+          failed = true;
+          throw failure;
+        }
+      }
+      let removed = false;
+      const fs: StoreFs = {
+        ...nodeFs,
+        async rename(from, to) {
+          if (basename(from).startsWith('.stage-') && basename(to) === 'y.json') failOnce('second rename');
+          await nodeFs.rename(from, to);
+        },
+        async unlink(path) {
+          if (path.endsWith('.commit')) {
+            failOnce('manifest unlink');
+            removed = true;
+          }
+          await nodeFs.unlink(path);
+        },
+        async fsyncDir(path) {
+          if (basename(path) === 'txn') failOnce(removed ? 'cleanup sync' : 'manifest sync');
+          return nodeFs.fsyncDir(path);
+        },
+      };
+      const { store } = await open(root, { fs });
+      try {
+        for (const op of puts) await store.putDocument(WORKSPACE, op.key, 0);
+        await assert.rejects(store.commit(puts), (error) => error === failure);
+        const results = await Promise.allSettled([
+          store.getDocument(WORKSPACE, key('x')),
+          store.getDocument(WORKSPACE, key('y')),
+          store.putDocument(WORKSPACE, key('y'), 2),
+          store.commit(puts),
+        ]);
+        for (const result of results) {
+          assert.equal(result.status, 'rejected', JSON.stringify(results));
+          assert.ok(isStoreError(result.reason, 'integrity'));
+          assert.match(result.reason.message, /reopen/i);
+        }
+        assert.equal(store.health().pendingRecovery, true);
+      } finally {
+        await store.close();
+      }
+
+      const reopened = await open(root);
+      try {
+        assert.equal(reopened.report.recoveredTransactions, fault === 'cleanup sync' ? 0 : 1);
+        assert.equal(reopened.store.health().pendingRecovery, false);
+        assert.deepEqual(await documentsOf(reopened.store), { x: { revision: 2, value: 1 }, y: { revision: 2, value: 1 } });
+        await reopened.store.putDocument(WORKSPACE, key('y'), 2, { expectedRevision: 2 });
+      } finally {
+        await reopened.store.close();
+      }
+    });
+  }
+
+  it('allows a retry when the manifest was never published', async (t) => {
+    let failed = false;
+    const fs: StoreFs = {
+      ...nodeFs,
+      async rename(from, to) {
+        if (!failed && to.endsWith('.commit')) {
+          failed = true;
+          throw new Error('unpublished');
+        }
+        await nodeFs.rename(from, to);
+      },
+    };
+    const { store } = await open(scratch(t), { fs });
+    try {
+      await assert.rejects(store.commit(puts), /unpublished/);
+      assert.equal(store.health().pendingRecovery, false);
+      assert.deepEqual(await documentsOf(store), {});
+      await store.commit(puts);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it('replays legacy hex manifests first and new manifests in publication order', async (t) => {
+    const root = scratch(t);
+    const pending = new Map<string, Uint8Array>();
+    let previous = 'ffffffffffffffff.commit';
+    const fs: StoreFs = {
+      ...faultSweepFs,
+      async rename(from, to) {
+        if (to.endsWith('.commit')) {
+          const name = basename(to);
+          assert.ok(name > previous, `${name} must sort after ${previous}`);
+          const path = pending.size === 0 ? join(dirname(to), previous) : to;
+          pending.set(path, await nodeFs.readFile(from));
+          previous = name;
+        } else if (basename(from).startsWith('.stage-')) {
+          pending.set(from, await nodeFs.readFile(from));
+        }
+        await nodeFs.rename(from, to);
+      },
+    };
+    const { store } = await open(root, { fs });
+    try {
+      for (let i = 0; i < 11; i++) await store.commit(puts);
+    } finally {
+      await store.close();
+    }
+    // Restore the staged files and manifests together, with the first under a legacy name.
+    for (const [path, data] of pending) await nodeFs.writeNew(path, data);
+    for (const readOnly of [true, false]) {
+      const reopened = await open(root, { readOnly });
+      try {
+        assert.equal(reopened.report.recoveredTransactions, readOnly ? 0 : 11);
+        assert.equal((await reopened.store.getDocument(WORKSPACE, key('x')))?.revision, 11);
+      } finally {
+        await reopened.store.close();
+      }
+    }
+  });
+});
 
 describe('kill during commit leaves the old or the new state, never a mix (fault injection)', () => {
   for (const [name, scenario] of Object.entries(scenarios)) {
