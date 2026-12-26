@@ -133,14 +133,16 @@ export function createPlannerLive(transport: PlannerTransport): PlannerLive {
   }
 
   /**
-   * A read: any failure to get a well-formed 2xx is `unavailable` with its reason, except a 404 for an item. No answer
-   * is `unreachable`; 403 and 421 are `refused`; 5xx is `server_error`; any other status (a 404 for the board or the
-   * version included) or a malformed body is `incompatible`.
+   * A read: any failure to get a well-formed 2xx is `unavailable` with its reason, except a Planner `not_found` 404
+   * for an item or history read. No answer is `unreachable`; 403 and 421 are `refused`; 5xx is `server_error`; any
+   * other status (including a board/version 404 or a foreign 404 body) or a malformed body is `incompatible`.
    */
   async function read<R extends WorkRoute, T>(route: R, params: WorkParams[R], decode: (body: unknown) => T | null): Promise<T> {
     const response = await call(route, params);
     if (!response.ok) return fail(unavailable('unreachable'));
-    if (response.status === 404 && (route === 'item' || route === 'history')) return fail({ kind: 'not_found' });
+    if (response.status === 404 && (route === 'item' || route === 'history') && decodeError(response.body)?.error === 'not_found') {
+      return fail({ kind: 'not_found' });
+    }
     if (!is2xx(response.status)) return fail(unavailable(unusable(response.status) ?? 'incompatible'));
     const value = decode(response.body);
     return value === null ? fail(unavailable('incompatible')) : value;

@@ -139,6 +139,8 @@ describe('error mapping (every HTTP answer is ok: true; branch on status)', () =
     ['500', http(500, null), { kind: 'unavailable', reason: 'server_error' }],
     ['503', http(503, { error: 'busy' }), { kind: 'unavailable', reason: 'server_error' }],
     ['404', http(404, { error: 'not_found' }), { kind: 'not_found' }],
+    ['404 with null body', http(404, null), { kind: 'unavailable', reason: 'incompatible' }],
+    ['404 from a foreign service', http(404, { error: 'Route not found' }), { kind: 'unavailable', reason: 'incompatible' }],
     ['a redirect', http(302, null), { kind: 'unavailable', reason: 'incompatible' }],
     ['a malformed body', http(200, { history: [{ at: 1 }] }), { kind: 'unavailable', reason: 'incompatible' }],
   ])('item and history reads answered %s', async (_, response, expected) => {
