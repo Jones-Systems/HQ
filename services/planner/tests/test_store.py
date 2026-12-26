@@ -258,6 +258,16 @@ class RevisionsAndIdempotency(StoreTestCase):
         self.assertEqual(caught.exception.status, 409)
         self.assertEqual(caught.exception.extra["current"]["notes"], "first")
 
+    def test_legacy_real_revision_conflicts_even_with_equal_integer(self):
+        item = self.create()
+        overflowed = 2**63
+        self.store._conn.execute("UPDATE items SET revision=? WHERE id=?", (float(overflowed), item["id"]))
+
+        with self.assertRaises(StoreError) as caught:
+            self.store.update_item(item["id"], overflowed, {"title": item["title"]})
+
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "revision_conflict"))
+
     def test_noop_update_keeps_revision(self):
         item = self.create(title="A", horizon="soon")
         _, payload, _ = self.store.update_item(item["id"], 1, {"horizon": "soon"})
@@ -316,6 +326,26 @@ class RevisionsAndIdempotency(StoreTestCase):
         v0 = self.store.version()
         self.create()
         self.assertEqual(self.store.version(), v0 + 1)
+
+    def test_exhausted_state_version_is_preserved_as_decimal_text(self):
+        item = self.create()
+        item_id = item["id"]
+        conn = self.store._conn
+        max_version = 2**63 - 1
+        conn.execute("UPDATE meta SET value=? WHERE key='state_version'", (str(max_version - 1),))
+
+        status, last, _ = self.store.update_item(item_id, item["revision"], {"title": "Final edit"})
+        self.assertEqual((status, last["state_version"]), (200, max_version))
+
+        for title in ("Rejected edit", "Final edit"):
+            with self.subTest(title=title):
+                with self.assertRaises(StoreError) as caught:
+                    self.store.update_item(item_id, last["item"]["revision"], {"title": title})
+
+                self.assertEqual((caught.exception.status, caught.exception.code), (500, "counter_exhausted"))
+                stored = conn.execute("SELECT value, typeof(value) FROM meta WHERE key='state_version'").fetchone()
+                self.assertEqual(tuple(stored), (str(max_version), "text"))
+                self.assertEqual(self.store.get_item(item_id), last["item"])
 
 
 class Ordering(StoreTestCase):
@@ -817,6 +847,57 @@ class ExportImport(StoreTestCase):
         self.assertEqual((caught.exception.status, caught.exception.code), (500, "backup_failed"))
         self.assertEqual(conn.total_changes, changes)
         self.assertEqual(self.store.list_backups(), backups)
+
+    def test_exhausted_item_revision_keeps_safety_backup_restorable(self):
+        empty = self.store.export()
+        item = self.create(title="Original")
+        item_id = item["id"]
+        original = self.store.export()
+        conn = self.store._conn
+        max_revision = 2**63 - 1
+        conn.execute("UPDATE items SET revision=? WHERE id=?", (max_revision - 2, item_id))
+        status, replaced, _ = self.store.import_data(original, "replace", "replace")
+        self.assertEqual(status, 200)
+
+        status, restored, _ = self.store.restore_backup(replaced["backup"], "replace")
+        version = restored["state_version"]
+        self.assertEqual(status, 200)
+        self.assertLess(version, max_revision)
+        revision_query = "SELECT revision, typeof(revision) FROM items WHERE id=?"
+        self.assertEqual(tuple(conn.execute(revision_query, (item_id,)).fetchone()), (max_revision, "integer"))
+
+        unchanged_item = dict(item, revision=max_revision)
+        for mutate, args in (
+            (self.store.update_item, ({"title": item["title"]},)),
+            (self.store.move_item, (item["status"],)),
+            (self.store.set_archived, (False,)),
+        ):
+            with self.subTest(noop=mutate.__name__):
+                status, payload, _ = mutate(item_id, max_revision, *args)
+                version += 1
+                self.assertEqual((status, payload["item"], payload["changed"], payload["state_version"]),
+                                 (200, unchanged_item, [], version))
+
+        for mutate, args in (
+            (self.store.update_item, ({"title": "Edited"},)),
+            (self.store.move_item, ("next",)),
+            (self.store.set_archived, (True,)),
+            (self.store.mark_reviewed, ()),
+        ):
+            with self.subTest(mutation=mutate.__name__):
+                with self.assertRaises(StoreError) as caught:
+                    mutate(item_id, max_revision, *args)
+
+                self.assertEqual((caught.exception.status, caught.exception.code), (500, "counter_exhausted"))
+                self.assertEqual(tuple(conn.execute(revision_query, (item_id,)).fetchone()), (max_revision, "integer"))
+                self.assertEqual(self.store.version(), version)
+
+        status, removed, _ = self.store.import_data(empty, "replace", "replace")
+        self.assertEqual((status, self.store.snapshot()["items"]), (200, []))
+        status, restored, _ = self.store.restore_backup(removed["backup"], "replace")
+        self.assertEqual((status, restored["imported"]), (200, 1))
+        self.assertEqual(self.store.get_item(item_id), unchanged_item)
+        self.assertEqual(tuple(conn.execute(revision_query, (item_id,)).fetchone()), (max_revision, "integer"))
 
     def test_restore_refuses_a_backup_that_would_grow_past_the_limit(self):
         original, replacement = self.near_limit_replacement()

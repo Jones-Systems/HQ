@@ -71,6 +71,12 @@ class StoreError(Exception):
         return {"error": self.code, "message": self.message, **self.extra}
 
 
+def _next_revision(revision: int) -> int:
+    if not isinstance(revision, int) or isinstance(revision, bool) or revision >= _SQLITE_MAX_INTEGER:
+        raise StoreError(500, "counter_exhausted", "The item revision cannot be incremented.")
+    return revision + 1
+
+
 def _strict_json(value: object) -> bool:
     """True if ``value`` can be served again as JSON: no NaN or Infinity, which a
     browser refuses to parse, and no lone surrogate, which cannot be encoded."""
@@ -329,6 +335,7 @@ class Store:
                         changes[key] = [old, new]
             if not fields:
                 return 200, {"item": current, "changed": []}
+            next_revision = _next_revision(current["revision"])
             sets, params = [], []
             for key in fields:
                 column = _JSON_FIELDS.get(key, key)
@@ -339,8 +346,8 @@ class Store:
                 sets.append("position=?")
                 params.append(self._edge_position(cur, values["status"], top=True))
             now = utc_now()
-            sets += ["revision=revision+1", "updated_at=?"]
-            params += [now, item_id]
+            sets += ["revision=?", "updated_at=?"]
+            params += [next_revision, now, item_id]
             cur.execute(f"UPDATE items SET {', '.join(sets)} WHERE id=?", params)
             detail = {"fields": fields, "changes": changes}
             if "dates" in fields:
@@ -383,11 +390,12 @@ class Store:
             ids.insert(index, item_id)
             if status == current["status"] and old_ids == ids:
                 return 200, {"item": current, "changed": []}
+            next_revision = _next_revision(current["revision"])
             for i, other in enumerate(ids):
                 cur.execute("UPDATE items SET position=? WHERE id=?", ((i + 1) * POSITION_STEP, other))
             now = utc_now()
-            cur.execute("UPDATE items SET status=?, revision=revision+1, updated_at=? WHERE id=?",
-                        (status, now, item_id))
+            cur.execute("UPDATE items SET status=?, revision=?, updated_at=? WHERE id=?",
+                        (status, next_revision, now, item_id))
             if status != current["status"]:
                 self._log(cur, item_id, "moved", {"fields": ["status"],
                                                    "changes": {"status": [current["status"], status]}})
@@ -403,9 +411,10 @@ class Store:
             current = self._guard(cur, item_id, revision)
             if bool(current["archived_at"]) == archived:
                 return 200, {"item": current, "changed": []}
+            next_revision = _next_revision(current["revision"])
             now = utc_now()
-            cur.execute("UPDATE items SET archived_at=?, revision=revision+1, updated_at=? WHERE id=?",
-                        (now if archived else None, now, item_id))
+            cur.execute("UPDATE items SET archived_at=?, revision=?, updated_at=? WHERE id=?",
+                        (now if archived else None, next_revision, now, item_id))
             self._log(cur, item_id, "archived" if archived else "restored", {"fields": ["archived"], "changes": {}})
             return 200, {"item": self._load(cur, item_id), "changed": ["archived"]}
 
@@ -414,9 +423,10 @@ class Store:
     def mark_reviewed(self, item_id: str, revision: object, request_id: str | None = None,
                       fingerprint: str = "") -> tuple:
         def apply(cur):
-            self._guard(cur, item_id, revision)
+            current = self._guard(cur, item_id, revision)
+            next_revision = _next_revision(current["revision"])
             now = utc_now()
-            cur.execute("UPDATE items SET reviewed_at=?, revision=revision+1 WHERE id=?", (now, item_id))
+            cur.execute("UPDATE items SET reviewed_at=?, revision=? WHERE id=?", (now, next_revision, item_id))
             self._log(cur, item_id, "reviewed", {"fields": [], "changes": {}})
             return 200, {"item": self._load(cur, item_id), "changed": ["reviewed_at"]}
 
@@ -622,9 +632,12 @@ class Store:
             cur = self._conn.cursor()
             cur.execute("BEGIN IMMEDIATE")
             try:
+                next_version = self._version(cur) + 1
+                if next_version > _SQLITE_MAX_INTEGER:
+                    raise StoreError(500, "counter_exhausted", "The workspace version cannot be incremented.")
                 status, payload = apply(cur)
-                cur.execute("UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='state_version'")
-                payload["state_version"] = self._version(cur)
+                cur.execute("UPDATE meta SET value=? WHERE key='state_version'", (str(next_version),))
+                payload["state_version"] = next_version
                 if request_id:
                     cur.execute("INSERT INTO requests VALUES (?,?,?,?,?)",
                                 (request_id, fingerprint, status, json.dumps(payload), utc_now()))
@@ -693,7 +706,7 @@ class Store:
         if row is None:
             raise StoreError(404, "not_found", "That item does not exist.")
         current = self._row_to_item(row)
-        if row["revision"] != revision:
+        if type(row["revision"]) is not int or row["revision"] != revision:
             raise StoreError(409, "revision_conflict",
                              "This item changed since you loaded it.", current=current)
         return current
