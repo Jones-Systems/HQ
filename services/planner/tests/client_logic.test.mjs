@@ -126,7 +126,9 @@ function heldFetch() {
 }
 
 async function seed(items, version) {
-  st.state.phase = 'loading'; // Each fixture starts a new workspace, possibly at a lower version.
+  // A fresh snapshot can start at any version and clears the previous refresh.
+  // Its read sequence and every subsequent one follow any previous takeover.
+  st.state.phase = 'loading';
   st.state.inFlight = 0;
   st.state.unconfirmed = [];
   st.state.pendingIds.clear();
@@ -287,11 +289,12 @@ test('a standalone restore schedules a refresh and a stale snapshot leaves it pe
   assert.deepEqual(st.state.items, [restored]);
 });
 
-test('polling adopts a lower-version workspace and skips the next unchanged poll', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const oldCard = { id: 'old', title: 'Old workspace' };
-  const newCard = { id: 'new', title: 'New workspace' };
-  for (const refreshPending of [false, true]) {
+for (const refreshPending of [false, true]) {
+  const condition = refreshPending ? 'with a pending refresh' : 'without a pending refresh';
+  test(`a delayed read cannot undo a workspace takeover ${condition}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const oldCard = { id: 'old', title: 'Old workspace' };
+    const newCard = { id: 'new', title: 'New workspace' };
     await seed([oldCard], refreshPending ? 11 : 12);
     if (refreshPending) {
       const writes = heldFetch();
@@ -302,26 +305,68 @@ test('polling adopts a lower-version workspace and skips the next unchanged poll
     }
     assert.equal(st.state.version, 12);
     const calls = heldFetch();
+    const delayed = st.load({ quiet: true });
+    assert.equal(calls[0]?.path, '/api/state');
 
     const refresh = st.checkServer();
-    assert.equal(calls[0]?.path, '/api/version');
-    calls[0].resolve(ok({ state_version: 2 }));
+    assert.equal(calls[1]?.path, '/api/version');
+    calls[1].resolve(ok({ state_version: 2 }));
     await flush();
-    assert.equal(calls[1]?.path, '/api/state');
-    calls[1].resolve(ok({ items: [newCard], settings: SETTINGS, state_version: 2 }));
+    assert.equal(calls[2]?.path, '/api/state');
+    calls[2].resolve(ok({ items: [newCard], settings: SETTINGS, state_version: 2 }));
     await refresh;
+    assert.equal(st.state.version, 2);
+    assert.deepEqual(st.state.items, [newCard]);
+
+    calls[0].resolve(ok({ items: [oldCard], settings: SETTINGS, state_version: 12 }));
+    await delayed;
     assert.equal(st.state.version, 2);
     assert.deepEqual(st.state.items, [newCard]);
     assert.equal(st.state.byId.has(oldCard.id), false);
     assert.equal(st.state.connection, 'online');
 
     const poll = st.checkServer();
-    assert.equal(calls[2]?.path, '/api/version');
-    calls[2].resolve(ok({ state_version: 2 }));
+    assert.equal(calls[3]?.path, '/api/version');
+    calls[3].resolve(ok({ state_version: 2 }));
     await flush();
-    assert.equal(calls.length, 3, 'the new workspace is current');
+    assert.equal(calls.length, 4, 'the new workspace is current');
     await poll;
-  }
+  });
+}
+
+test('a takeover snapshot must reach the version observed by the poll', async () => {
+  const oldCard = { id: 'old' };
+  await seed([oldCard], 12);
+  const calls = heldFetch();
+
+  const poll = st.checkServer();
+  calls[0].resolve(ok({ state_version: 2 }));
+  await flush();
+  assert.equal(calls[1]?.path, '/api/state');
+  calls[1].resolve(ok({ items: [{ id: 'stale' }], settings: SETTINGS, state_version: 1 }));
+  await poll;
+
+  assert.equal(st.state.version, 12);
+  assert.deepEqual(st.state.items, [oldCard]);
+});
+
+test('a delayed takeover read cannot overwrite a newer committed read', async () => {
+  await seed([{ id: 'old' }], 12);
+  const calls = heldFetch();
+
+  const poll = st.checkServer();
+  calls[0].resolve(ok({ state_version: 2 }));
+  await flush();
+  assert.equal(calls[1]?.path, '/api/state');
+  const newer = st.load({ quiet: true });
+  const edited = { id: 'edited' };
+  calls[2].resolve(ok({ items: [edited], settings: SETTINGS, state_version: 13 }));
+  await newer;
+
+  calls[1].resolve(ok({ items: [{ id: 'another-workspace' }], settings: SETTINGS, state_version: 2 }));
+  await poll;
+  assert.equal(st.state.version, 13);
+  assert.deepEqual(st.state.items, [edited]);
 });
 
 test('a delayed scheduled refresh cannot overwrite a newer committed poll', async (t) => {
@@ -371,6 +416,23 @@ test('an earlier-started read can commit a strictly newer snapshot', async () =>
   await earlier;
   assert.equal(st.state.version, 7);
   assert.deepEqual(st.state.items, [latest]);
+});
+
+test('a later-started read cannot roll back a committed version', async () => {
+  const stale = { id: 'card', title: 'Old title' };
+  await seed([stale], 5);
+  const calls = heldFetch();
+  const earlier = st.load();
+  const later = st.load();
+
+  const edited = { ...stale, title: 'Edited title' };
+  calls[0].resolve(ok({ items: [edited], settings: SETTINGS, state_version: 6 }));
+  await earlier;
+  calls[1].resolve(ok({ items: [stale], settings: SETTINGS, state_version: 5 }));
+  await later;
+
+  assert.equal(st.state.version, 6);
+  assert.deepEqual(st.state.items, [edited]);
 });
 
 test('a snapshot across another confirmed write keeps the rebalance refresh pending', async (t) => {
@@ -453,6 +515,68 @@ async function answerAll(calls, version, respond = null) {
 }
 
 const decode = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+
+test('reconnecting with a pending restore refresh immediately adopts a lower-version workspace', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const displaced = { id: 'displaced' };
+  const restored = { id: 'restored' };
+  await seed([displaced], 11);
+  const calls = heldFetch();
+
+  const restore = st.mutate({ method: 'POST', path: '/api/backups/restore',
+    body: { name: 'backup-20261114T120000Z.json', confirm: 'replace' } });
+  calls[0].resolve(ok({ mode: 'replace', imported: 1, skipped: 0, backup: 'undo.json', state_version: 12 }));
+  await restore;
+  const refresh = st.load({ quiet: true });
+  assert.equal(calls[1]?.path, '/api/state');
+  calls[1].reject(new TypeError('connection reset'));
+  await refresh;
+  assert.equal(st.state.connection, 'offline');
+  assert.equal(st.state.version, 12);
+  assert.deepEqual(st.state.items, [displaced]);
+
+  const reconnect = st.checkServer();
+  assert.equal(calls[2]?.path, '/api/version');
+  calls[2].resolve(ok({ state_version: 2 }));
+  await flush();
+  assert.equal(calls[3]?.path, '/api/state');
+  calls[3].resolve(ok({ items: [restored], settings: SETTINGS, state_version: 2 }));
+  await reconnect;
+  assert.equal(st.state.connection, 'online');
+  assert.equal(st.state.version, 2);
+  assert.deepEqual(st.state.items, [restored]);
+
+  const poll = st.checkServer();
+  calls[4].resolve(ok({ state_version: 2 }));
+  await flush();
+  assert.equal(calls.length, 5, 'the reconnect snapshot settled the refresh');
+  await poll;
+});
+
+test('a confirmed replay invalidates a lower version observed while reconnecting', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await seed([], 12);
+  const calls = heldFetch();
+
+  const write = st.mutate({ method: 'POST', path: '/api/items', body: {} });
+  calls[0].reject(new TypeError('connection reset'));
+  await assert.rejects(write, NetworkError);
+
+  const reconnect = st.checkServer();
+  calls[1].resolve(ok({ state_version: 2 }));
+  await flush();
+  assert.equal(calls[2]?.path, '/api/requests/replay');
+  const saved = { id: 'saved' };
+  calls[2].resolve(ok({ outcome: 'applied_now', status: 201,
+    response: { item: saved, state_version: 13 } }));
+  await flush();
+  assert.equal(calls[3]?.path, '/api/state');
+  calls[3].resolve(ok({ items: [], settings: SETTINGS, state_version: 2 }));
+  await reconnect;
+  assert.equal(st.state.version, 13);
+  assert.deepEqual(st.state.items, [saved]);
+  assert.equal(st.state.unconfirmed.length, 0);
+});
 
 test('overlapping retries re-send every unconfirmed change once, in order', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
