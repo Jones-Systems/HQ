@@ -1,18 +1,33 @@
 import { useId, useState } from 'react';
 import { Button, FieldError, fieldErrorProps, StatusChip } from '@hq/ui';
-import { LIMITS, REFERENCE_KINDS, REFERENCE_LABEL, type ItemReference, type ReferenceInput, type UrlReference } from '../core';
+import { isSafeUrl, LIMITS, REFERENCE_KINDS, REFERENCE_LABEL, type ItemReference, type ReferenceInput, type UrlReference } from '../core';
 
 // Ordinary Planner links remain independent of the optional HQ reference mount.
 // Without project context HQ envelopes remain readable, with no mutation controls.
 
 type UrlKind = UrlReference['kind'];
 
-function hostOf(url: string): string {
+function webHost(url: string): string {
+  if (typeof url !== 'string' || !isSafeUrl(url)) return '';
   try {
     return new URL(url).host;
   } catch {
     return '';
   }
+}
+
+function WebReference({ reference }: { reference: UrlReference }) {
+  const { kind, label, url } = reference;
+  const host = webHost(url);
+  return (
+    <>
+      <span className="work-link-kind">{REFERENCE_LABEL[kind]}</span>
+      {host
+        ? <a className="work-link-body" href={url} target="_blank" rel="noopener noreferrer">{label || url}<span className="hq-sr-only"> (opens outside HQ)</span></a>
+        : <span className="work-link-body">{label || url}</span>}
+      {host && <span className="hq-meta">{host}</span>}
+    </>
+  );
 }
 
 /** The write form of the current links, unchanged. */
@@ -67,15 +82,7 @@ export function References({ references, onSave, disabled, hideHq }: ReferencesP
                 </span>
                 <StatusChip tone="unknown" label="Not resolved" />
               </>
-            ) : (
-              <>
-                <span className="work-link-kind">{REFERENCE_LABEL[ref.kind]}</span>
-                {ref.url
-                  ? <a className="work-link-body" href={ref.url} target="_blank" rel="noopener noreferrer">{ref.label || ref.url}<span className="hq-sr-only"> (opens outside HQ)</span></a>
-                  : <span className="work-link-body">{ref.label}</span>}
-                {ref.url && <span className="hq-meta">{hostOf(ref.url)}</span>}
-              </>
-            )}
+            ) : <WebReference reference={ref} />}
             <Button size="sm" variant="ghost" disabled={disabled || ref.kind === 'hq'} onClick={() => void save(inputsOf(references).filter((r) => r.id !== ref.id))}>Remove</Button>
           </li>
         ))}

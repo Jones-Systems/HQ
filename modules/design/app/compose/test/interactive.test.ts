@@ -189,11 +189,13 @@ test('a restored Jones target cannot open a listener on this device, even when p
     ...item, project: { id: 'local', name: 'Fixture' },
     entry: { ...entry, metadata: { ...entry.metadata, sourceKind, launchUrl } },
   });
-  for (const url of ['http://127.1:3500/', 'https://shop.localhost./', 'https://[::ffff:127.0.0.1]/', 'https://ip6-loopback/']) {
+  for (const url of ['http://127.1:3500/', 'https://shop.localhost./', 'https://[::ffff:127.0.0.1]/', 'https://ip6-loopback/',
+    'https://project.internal/', 'https://100.64.0.1/', 'https://[64:ff9b::7f00:1]/']) {
     assert.equal(target(url, 'jones-project'), null);
   }
   assert.equal(target('https://example.org/app', 'jones-project')?.url, 'https://example.org/app');
   assert.equal(target('http://localhost:3500/', 'manual')?.url, 'http://localhost:3500/');
+  assert.equal(target('https://project.internal/', 'manual')?.url, 'https://project.internal/');
 });
 
 test('pairing redirects only future captures and a refreshed destination closes the previous session without launching', async () => {

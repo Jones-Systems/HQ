@@ -1,3 +1,13 @@
+import { createRequire } from 'node:module';
+
+// The Design host emits the same browser-safe module used by source tests.
+// Load it synchronously so the request hook has its policy before navigation.
+export const { isNonPublicAddress }: { isNonPublicAddress(url: URL): boolean } = createRequire(import.meta.url)(
+  import.meta.url.endsWith('.ts')
+    ? '../../../../modules/design/discovery/src/non-public-address.ts'
+    : '../design-host/modules/design/discovery/src/non-public-address.js',
+);
+
 export function previewTarget(value: unknown): URL | null {
   if (typeof value !== 'string' || value.length > 2048 || /\s|\\/.test(value)) return null;
   try {
@@ -5,15 +15,11 @@ export function previewTarget(value: unknown): URL | null {
     return !url.username && !url.password && (url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) ? url : null;
   } catch { return null; }
 }
-function localAddress(host: string): boolean {
-  return host === 'localhost' || host.endsWith('.local') || /^127\.|^10\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.|^0\./.test(host)
-    || /^\[(::|::1|f[cd][0-9a-f:]*|fe[89ab][0-9a-f:]*|::ffff:.*)\]$/i.test(host);
-}
 export function requestAllowed(value: string, target: URL, mainFrame: boolean): boolean {
   try {
     const url = new URL(value);
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return false;
     if (mainFrame && url.origin !== target.origin) return false;
-    return url.origin === target.origin || !localAddress(url.hostname);
+    return url.origin === target.origin || !isNonPublicAddress(url);
   } catch { return false; }
 }

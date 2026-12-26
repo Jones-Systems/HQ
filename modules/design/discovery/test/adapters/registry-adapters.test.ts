@@ -96,6 +96,21 @@ test('Jones never resolves host-local declarations against the laptop, including
   assert.equal(two.entries[0]!.metadata.launchUrl, undefined);
 });
 
+test('only the local catalog can declare a private project preview', async () => {
+  const urls = ['https://project.internal./', 'https://project.local/', 'https://192.168.1.1/',
+    'https://100.127.255.254/', 'https://198.19.0.1/', 'https://[fc00::1]/', 'https://[fe80::1]/',
+    'https://[::ffff:808:808]/', 'https://[::808:808]/', 'https://[64:ff9b::7f00:1]/'];
+  const projects = urls.map((previewUrl, i) => ({ ...project, id: 'project-' + i, scripts: [{ ...script, previewUrl }] }));
+  const remote = await mapJonesProjects({ projects, nextCursor: null }, context);
+  assert.equal(remote.entries.length, urls.length);
+  for (const { metadata } of remote.entries) {
+    assert.equal(metadata.launchStatus, 'unavailable');
+    assert.equal(metadata.launchUrl, undefined);
+  }
+  const local = await mapJonesProjects({ projects, nextCursor: null }, { ...context, hostId: LOCAL_HOST_ID });
+  assert.deepEqual(local.entries.map(entry => entry.metadata.launchUrl), urls);
+});
+
 test('a loopback and HTTPS collision stays held without blocking another project at a reachable HTTPS address', async () => {
   const scripts = [{ ...script, previewUrl: 'https://preview.example.test/app' }];
   const result = await mapJonesProjects({ projects: [
