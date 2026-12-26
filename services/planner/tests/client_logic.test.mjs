@@ -287,11 +287,48 @@ test('a standalone restore schedules a refresh and a stale snapshot leaves it pe
   assert.deepEqual(st.state.items, [restored]);
 });
 
+test('polling adopts a lower-version workspace and skips the next unchanged poll', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const oldCard = { id: 'old', title: 'Old workspace' };
+  const newCard = { id: 'new', title: 'New workspace' };
+  for (const refreshPending of [false, true]) {
+    await seed([oldCard], refreshPending ? 11 : 12);
+    if (refreshPending) {
+      const writes = heldFetch();
+      const restore = st.mutate({ method: 'POST', path: '/api/backups/restore',
+        body: { name: 'backup-20261114T120000Z.json', confirm: 'replace' } });
+      writes[0].resolve(ok({ mode: 'replace', imported: 1, skipped: 0, backup: 'undo.json', state_version: 12 }));
+      await restore;
+    }
+    assert.equal(st.state.version, 12);
+    const calls = heldFetch();
+
+    const refresh = st.checkServer();
+    assert.equal(calls[0]?.path, '/api/version');
+    calls[0].resolve(ok({ state_version: 2 }));
+    await flush();
+    assert.equal(calls[1]?.path, '/api/state');
+    calls[1].resolve(ok({ items: [newCard], settings: SETTINGS, state_version: 2 }));
+    await refresh;
+    assert.equal(st.state.version, 2);
+    assert.deepEqual(st.state.items, [newCard]);
+    assert.equal(st.state.byId.has(oldCard.id), false);
+    assert.equal(st.state.connection, 'online');
+
+    const poll = st.checkServer();
+    assert.equal(calls[2]?.path, '/api/version');
+    calls[2].resolve(ok({ state_version: 2 }));
+    await flush();
+    assert.equal(calls.length, 3, 'the new workspace is current');
+    await poll;
+  }
+});
+
 test('a delayed scheduled refresh cannot overwrite a newer committed poll', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const captured = { id: 'card', title: 'Capture' };
   const edited = { ...captured, title: 'External edit' };
-  for (const delayedVersion of [6, 7]) {
+  for (const [delayedVersion, committedVersion] of [[6, 7], [7, 7], [6, 6]]) {
     await seed([], 5);
     const calls = heldFetch();
     const capture = st.mutate({ method: 'POST', path: '/api/items', body: {} });
@@ -304,15 +341,15 @@ test('a delayed scheduled refresh cannot overwrite a newer committed poll', asyn
     calls[2].resolve(ok({ state_version: 6 }));
     await flush();
     assert.equal(calls[3]?.path, '/api/state');
-    calls[3].resolve(ok({ items: [edited], settings: SETTINGS, state_version: 7 }));
+    calls[3].resolve(ok({ items: [edited], settings: SETTINGS, state_version: committedVersion }));
     await poll;
     const committed = st.state.items;
     assert.deepEqual(committed, [edited]);
 
-    const delayed = delayedVersion === 6 ? captured : edited;
+    const delayed = delayedVersion < committedVersion ? captured : edited;
     calls[1].resolve(ok({ items: [delayed], settings: SETTINGS, state_version: delayedVersion }));
     await flush();
-    assert.equal(st.state.version, 7);
+    assert.equal(st.state.version, committedVersion);
     assert.equal(st.state.items, committed, `delayed version ${delayedVersion} must not commit`);
     assert.deepEqual(st.getItem(edited.id), edited);
   }

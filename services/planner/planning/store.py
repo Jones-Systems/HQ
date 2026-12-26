@@ -117,6 +117,15 @@ def _export_data(state_version: int, settings: dict, items: list[dict], history:
 
 def _encode_backup(data: dict, size_error: str) -> bytes:
     items = data["items"]
+    state_version = data["state_version"]
+    if (type(state_version) is not int or not 0 <= state_version <= _JS_MAX_SAFE_INTEGER
+            or any(type(item["revision"]) is not int or not 1 <= item["revision"] <= _JS_MAX_SAFE_INTEGER
+                   or type(item["position"]) is not int
+                   or not _SQLITE_MIN_INTEGER <= item["position"] <= _SQLITE_MAX_INTEGER
+                   for item in items)):
+        raise StoreError(500, "backup_failed", "The current workspace contains an out-of-range counter "
+                         "and cannot be safely backed up. Nothing was replaced.")
+
     encoded = json.dumps(data, indent=1).encode("utf-8")
     size = len(encoded)
     if any(not _JS_MIN_SAFE_INTEGER <= item["position"] <= _JS_MAX_SAFE_INTEGER for item in items):
@@ -127,7 +136,7 @@ def _encode_backup(data: dict, size_error: str) -> bytes:
         size = max(size, renumbered_size)
 
     # Reserve the full safe-integer widths so later counter increments fit on undo.
-    headroom = max(0, _BACKUP_COUNTER_WIDTH - len(str(data["state_version"])))
+    headroom = max(0, _BACKUP_COUNTER_WIDTH - len(str(state_version)))
     headroom += sum(max(0, _BACKUP_COUNTER_WIDTH - len(str(item["revision"]))) for item in items)
     if size + headroom > MAX_BACKUP_BYTES:
         raise StoreError(500, "backup_failed", size_error)
@@ -582,6 +591,12 @@ class Store:
         if mode == "replace" and confirm != "replace":
             raise StoreError(400, "confirmation_required",
                              "Replacing all items requires explicit confirmation.")
+        if request_id:
+            # Retained successful imports can predate the current validation rules.
+            with self._lock:
+                replay = self._replay(self._conn, request_id, fingerprint, reject_mismatch=False)
+                if replay is not None:
+                    return replay
         items, history, settings = self._validate_import(data, from_backup=from_backup)
         if mode == "replace":
             history = _retained_import_history(history)
@@ -591,17 +606,20 @@ class Store:
         def apply(cur):
             backup = None
             if mode == "replace":
+                current = self._export(cur)
+                backup_data = _encode_backup(current,
+                                             "The safety backup would exceed the size limit. Nothing was replaced.")
                 # An external replacement reserves one safe counter increment for undo.
                 counter_limit = _JS_MAX_SAFE_INTEGER if from_backup else _JS_MAX_SAFE_INTEGER - 1
-                version = self._version(cur) + 1
+                version = current["state_version"] + 1
                 if version > counter_limit:
                     raise StoreError(500, "backup_failed", counter_error)
                 # A surviving id must not return to an older revision, or a writer still
                 # holding that revision would pass _guard and overwrite the restored item.
-                current = dict(cur.execute("SELECT id, revision FROM items").fetchall())
+                current_revisions = {item["id"]: item["revision"] for item in current["items"]}
                 to_insert = []
                 for item in items:
-                    previous_revision = current.get(item["id"])
+                    previous_revision = current_revisions.get(item["id"])
                     if previous_revision is not None:
                         revision = max(item["revision"], previous_revision) + 1
                         if revision > counter_limit:
@@ -610,13 +628,13 @@ class Store:
                     to_insert.append(item)
                 if from_backup:
                     _renumber_unsafe_positions(to_insert)
-                effective_settings = self._settings(cur) if settings is None else settings
+                effective_settings = current["settings"] if settings is None else settings
                 # The size estimate only needs a timestamp with the width of utc_now().
                 projected = _export_data(version, effective_settings, to_insert, history,
                                          exported_at="2000-01-01T00:00:00.000Z")
                 _encode_backup(projected,
                                f"{workspace} would exceed the safety backup size limit. Nothing was replaced.")
-                backup = self._write_backup(cur)
+                backup = self._write_backup(backup_data)
                 cur.execute("DELETE FROM history")
                 cur.execute("DELETE FROM items")
                 if settings is not None:
@@ -748,7 +766,7 @@ class Store:
             return 200, {"outcome": "replayed" if replayed else "applied_now",
                          "status": status, "response": response}, replayed
 
-    def _replay(self, conn, request_id, fingerprint):
+    def _replay(self, conn, request_id, fingerprint, *, reject_mismatch: bool = True):
         if not request_id:
             return None
         row = conn.execute("SELECT fingerprint, status, response FROM requests WHERE request_id=?",
@@ -756,7 +774,9 @@ class Store:
         if row is None:
             return None
         if row["fingerprint"] != fingerprint:
-            raise StoreError(422, "request_id_reused", "This request id was already used for a different change.")
+            if reject_mismatch:
+                raise StoreError(422, "request_id_reused", "This request id was already used for a different change.")
+            return None
         return row["status"], json.loads(row["response"]), True
 
     def _guard(self, cur, item_id: str, revision: object) -> dict:
@@ -938,8 +958,7 @@ class Store:
                              problems=problems[:20])
         return items, history, settings
 
-    def _write_backup(self, cur: _MutationCursor) -> str:
-        data = _encode_backup(self._export(cur), "The safety backup would exceed the size limit. Nothing was replaced.")
+    def _write_backup(self, data: bytes) -> str:
         self.backup_dir.mkdir(mode=0o700, exist_ok=True)
         stamp = _dt.datetime.now(_dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         name = f"backup-{stamp}.json"

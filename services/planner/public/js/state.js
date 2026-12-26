@@ -89,7 +89,7 @@ let committedLoadSeq = 0;
 let refreshPending = false;
 let refreshTimer = null;
 
-export async function load({ quiet = false } = {}) {
+export async function load({ quiet = false, observedVersion = state.version } = {}) {
   const readSeq = ++loadSeq;
   if (!quiet && state.phase !== 'ready') {
     state.phase = 'loading';
@@ -107,8 +107,12 @@ export async function load({ quiet = false } = {}) {
       scheduleRefresh();
       return;
     }
-    if (state.phase === 'ready' && (snapshot.state_version < state.version
-      || (snapshot.state_version === state.version && readSeq < committedLoadSeq))) {
+    if (state.phase === 'ready' && readSeq < committedLoadSeq && snapshot.state_version <= state.version) {
+      setConnection('online');
+      return;
+    }
+    if (state.phase === 'ready' && refreshPending && snapshot.state_version < observedVersion) {
+      // A refresh after a write still needs to reach the observed version.
       setConnection('online');
       return;
     }
@@ -313,6 +317,7 @@ export function setReconnectHandler(fn) {
 }
 
 export async function checkServer() {
+  const seq = writeSeq;
   try {
     const { state_version: version } = await api.version();
     const wasOffline = state.connection === 'offline';
@@ -322,7 +327,8 @@ export async function checkServer() {
       const failures = await retryUnconfirmed();
       onReconnect(failures);
     } else if ((refreshPending || version !== state.version) && state.inFlight === 0 && state.unconfirmed.length === 0) {
-      await load({ quiet: true });
+      // A poll can observe a lower version when the server changes workspaces.
+      await load({ quiet: true, observedVersion: seq === writeSeq ? version : state.version });
     }
   } catch (err) {
     if (err instanceof NetworkError) setConnection('offline');

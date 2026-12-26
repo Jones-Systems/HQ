@@ -818,6 +818,28 @@ class ExportImport(StoreTestCase):
         self.assertNotIn("positions_rebalanced", payload)
         self.assertIn("Imported", [i["title"] for i in self.store.snapshot()["items"]])
 
+    def test_retained_merge_replays_an_import_accepted_before_position_validation(self):
+        self.create(title="Imported card")
+        stored = self.store.export()
+        legacy = dict(stored, items=[dict(stored["items"][0], position=2**53)])
+        payload = {"mode": "merge", "imported": 1, "skipped": 0, "backup": None,
+                   "state_version": stored["state_version"]}
+        request_id, fingerprint = "legacy-merge", "original bytes"
+        self.store._conn.execute("INSERT INTO requests VALUES (?,?,?,?,?)",
+                                 (request_id, fingerprint, 200, json.dumps(payload), stored["exported_at"]))
+        self.reopen()
+        changes = self.store._conn.total_changes
+
+        self.assertEqual(self.store.import_data(legacy, "merge", request_id=request_id,
+                                                fingerprint=fingerprint), (200, payload, True))
+        for data, code in ((legacy, "invalid_import"), (stored, "request_id_reused")):
+            with self.subTest(code=code):
+                with self.assertRaises(StoreError) as caught:
+                    self.store.import_data(data, "merge", request_id=request_id, fingerprint="different bytes")
+                self.assertEqual((caught.exception.status, caught.exception.code), (422, code))
+        self.assertEqual(self.store._conn.total_changes, changes)
+        self.assertEqual(self.store.version(), stored["state_version"])
+
     def test_restore_backup_and_reject_unsafe_names(self):
         self.seed()
         _, payload, _ = self.store.import_data(self.store.export(), "replace", "replace")
@@ -939,6 +961,36 @@ class ExportImport(StoreTestCase):
                 self.assertEqual(conn.total_changes, changes)
                 self.assertFalse(self.store.backup_dir.exists())
                 after = self.store.export()
+                self.assertEqual(after, dict(before, exported_at=after["exported_at"]))
+
+    def test_replace_refuses_to_back_up_unrestorable_stored_counters(self):
+        cases = [
+            ("legacy-revision", 2**53, POSITION_STEP, 1),
+            ("real-revision", 1.5, POSITION_STEP, 1),
+            ("real-position", 1, float(2**63), 1),
+            ("negative-version", 1, POSITION_STEP, -1),
+        ]
+        for name, revision, position, state_version in cases:
+            with self.subTest(counter=name):
+                store = Store(self.db_path.with_name(f"{name}.sqlite3"))
+                self.addCleanup(store.close)
+                empty = store.export()
+                store.create_item({"title": "Current item"})
+                conn = store._conn
+                conn.execute("UPDATE items SET revision=?, position=?", (revision, position))
+                conn.execute("UPDATE meta SET value=? WHERE key='state_version'", (str(state_version),))
+                before = store.export()
+                changes = conn.total_changes
+
+                with self.assertRaises(StoreError) as caught:
+                    store.import_data(empty, "replace", "replace")
+
+                self.assertEqual((caught.exception.status, caught.exception.code), (500, "backup_failed"))
+                self.assertEqual(caught.exception.message, "The current workspace contains an out-of-range counter "
+                                 "and cannot be safely backed up. Nothing was replaced.")
+                self.assertEqual(conn.total_changes, changes)
+                self.assertFalse(store.backup_dir.exists())
+                after = store.export()
                 self.assertEqual(after, dict(before, exported_at=after["exported_at"]))
 
     def test_replace_can_be_undone_using_the_final_counter_values(self):
