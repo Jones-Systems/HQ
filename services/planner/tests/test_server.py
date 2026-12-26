@@ -6,7 +6,9 @@ from __future__ import annotations
 import base64
 import io
 import json
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from support import StoreTestCase
@@ -54,6 +56,47 @@ class AppTestCase(StoreTestCase):
         except ValueError:
             payload = resp.body
         return resp, payload
+
+
+class Shutdown(AppTestCase):
+    def test_stalled_response_cannot_hold_shutdown_indefinitely(self):
+        with ThreadPoolExecutor(max_workers=1) as pool, self.app.response_slot():
+            stopping = pool.submit(self.app.stop, response_timeout=0.01)
+            stopping.result(timeout=1)
+            self.assertEqual(self.call("GET", "/api/version")[0].status, 503)
+
+    def test_stop_drains_active_calls_and_refuses_late_requests(self):
+        reading = threading.Event()
+        release = threading.Event()
+        draining = threading.Event()
+        snapshot = self.store.snapshot
+        wait = self.app._requests.wait
+
+        def paused_snapshot():
+            reading.set()
+            self.assertTrue(release.wait(3))
+            return snapshot()
+
+        def wait_for_request(timeout=None):
+            draining.set()
+            self.assertTrue(wait(timeout=3))
+
+        with ThreadPoolExecutor(max_workers=2) as pool, \
+                patch.object(self.store, "snapshot", paused_snapshot), \
+                patch.object(self.app._requests, "wait", wait_for_request):
+            active = pool.submit(self.call, "GET", "/api/state")
+            try:
+                self.assertTrue(reading.wait(3))
+                stopping = pool.submit(self.app.stop)
+                self.assertTrue(draining.wait(3))
+                self.assertFalse(stopping.done())
+                self.assertEqual(self.call("GET", "/api/version")[0].status, 503)
+            finally:
+                release.set()
+            self.assertEqual(active.result(timeout=3)[0].status, 200)
+            stopping.result(timeout=3)
+        self.store.close()
+        self.assertEqual(self.call("GET", "/api/version")[0].status, 503)
 
 
 class StaticFiles(AppTestCase):
@@ -351,6 +394,43 @@ class _FakeServer:
 class HandlerTransport(AppTestCase):
     """Drives the real request handler in-process; no socket is opened."""
 
+    def test_stop_waits_for_export_through_final_flush(self):
+        self.create(title="In flight")
+        flushing = threading.Event()
+        release = threading.Event()
+        draining = threading.Event()
+        wait = self.app._requests.wait
+        conn = _FakeConnection(f"GET /api/export HTTP/1.1\r\nHost: {HOST}\r\nConnection: close\r\n\r\n".encode())
+        handler = make_handler(self.app)
+        handler.log_message = lambda *args: None
+        handler.wbufsize = 8192  # Use the connection's makefile for buffered writes.
+
+        def flush():
+            flushing.set()
+            self.assertTrue(release.wait(3))
+
+        def wait_for_write(timeout=None):
+            draining.set()
+            return wait(timeout)
+
+        conn.wfile.flush = flush
+        with ThreadPoolExecutor(max_workers=2) as pool, \
+                patch.object(self.app._requests, "wait", wait_for_write):
+            active = pool.submit(handler, conn, ("127.0.0.1", 50000), _FakeServer())
+            try:
+                self.assertTrue(flushing.wait(3))
+                head, _, body = conn.wfile.getvalue().partition(b"\r\n\r\n")
+                self.assertIn(f"Content-Length: {len(body)}".encode(), head)
+                self.assertEqual(json.loads(body)["items"][0]["title"], "In flight")
+                stopping = pool.submit(self.app.stop)
+                stopping.add_done_callback(lambda _: draining.set())
+                self.assertTrue(draining.wait(3))
+                self.assertFalse(stopping.done(), "shutdown returned before the response flushed")
+            finally:
+                release.set()
+            active.result(timeout=3)
+            stopping.result(timeout=3)
+
     def raw(self, request: bytes) -> tuple[str, dict, bytes]:
         handler_cls = make_handler(self.app)
         conn = _FakeConnection(request)
@@ -532,7 +612,7 @@ class CliGuards(StoreTestCase):
             def __init__(self, address, handler):
                 self.server_address = (address[0], 43210)
 
-            def serve_forever(self):
+            def serve_forever(self, poll_interval=0.5):
                 statuses.append([apps[-1].handle("GET", "/api/version", {"host": host}, b"").status
                                  for host in (host_header, "127.0.0.3:43210")])
                 raise KeyboardInterrupt

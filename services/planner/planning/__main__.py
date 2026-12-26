@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import argparse
 import ipaddress
+import signal
 import socket
 import sys
+import threading
+from contextlib import ExitStack
 from pathlib import Path
 
 from .server import PUBLIC_DIR, PlanningApp, ThreadingHTTPServer, is_loopback_host, make_handler
@@ -55,23 +58,37 @@ def main(argv: list[str] | None = None) -> int:
     if not data.parent.is_dir():
         print(f"Data directory {data.parent} does not exist.", file=sys.stderr)
         return 2
-    store = Store(data)
     server_class = ThreadingHTTPServer
     if ":" in args.host:
         server_class = type("ThreadingHTTPServerV6", (ThreadingHTTPServer,), {"address_family": socket.AF_INET6})
-    server = server_class((args.host, args.port), None)
-    port = server.server_address[1]
-    bound = host_header(args.host, port)
-    app = PlanningApp(store, port=port, extra_hosts=(bound, *args.allowed_host))
-    server.RequestHandlerClass = make_handler(app)
-    print(f"Planning hub on http://{bound}/  (data: {data})", flush=True)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
-        store.close()
+    with ExitStack() as signals, ExitStack() as cleanup:
+        store = Store(data)
+        cleanup.callback(store.close)
+        server = server_class((args.host, args.port), None)
+        cleanup.callback(server.server_close)
+        port = server.server_address[1]
+        bound = host_header(args.host, port)
+        app = PlanningApp(store, port=port, extra_hosts=(bound, *args.allowed_host))
+        cleanup.callback(app.stop)
+        server.RequestHandlerClass = make_handler(app)
+        stopping = False
+
+        def stop(signum, frame):
+            nonlocal stopping
+            if not stopping:
+                stopping = True
+                # shutdown waits for serve_forever to return on the main thread.
+                threading.Thread(target=server.shutdown, daemon=True).start()
+
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                previous = signal.signal(sig, stop)
+                signals.callback(signal.signal, sig, previous)
+        print(f"Planning hub on http://{bound}/  (data: {data})", flush=True)
+        try:
+            server.serve_forever(poll_interval=0.05)
+        except KeyboardInterrupt:
+            pass
     return 0
 
 

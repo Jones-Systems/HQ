@@ -22,7 +22,9 @@ import hashlib
 import ipaddress
 import json
 import re
+import threading
 import traceback
+from contextlib import contextmanager
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as BaseThreadingHTTPServer
 from pathlib import Path
@@ -62,6 +64,9 @@ _CONTENT_LENGTH_RE = re.compile(r"[0-9]{1,16}")
 
 
 class ThreadingHTTPServer(BaseThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 128
+
     def server_bind(self):
         # Reverse DNS can stall loopback startup; only bound address metadata is needed.
         TCPServer.server_bind(self)
@@ -117,11 +122,51 @@ class PlanningApp:
 
     def __init__(self, store: Store, *, port: int, extra_hosts: tuple[str, ...] = ()):
         self.store = store
+        self._requests = threading.Condition()
+        self._active = 0
+        self._responses = 0
+        self._stopping = False
         self.allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
         self.allowed_hosts.update(h.lower() for h in extra_hosts)
 
-    # The handler passes lower-cased header names.
+    def stop(self, *, response_timeout: float = 5.0) -> None:
+        """Finish store calls, then give pending HTTP writes a shared grace period."""
+        with self._requests:
+            self._stopping = True
+            self._requests.wait_for(lambda: self._active == 0)
+            self._requests.wait_for(lambda: self._responses == 0, timeout=response_timeout)
+
+    @contextmanager
+    def response_slot(self):
+        # Reserve before dispatch so stop() cannot race the handoff from SQLite to the socket.
+        with self._requests:
+            tracked = not self._stopping
+            if tracked:
+                self._responses += 1
+        try:
+            yield
+        finally:
+            if tracked:
+                with self._requests:
+                    self._responses -= 1
+                    if self._responses == 0:
+                        self._requests.notify_all()
+
     def handle(self, method: str, raw_path: str, headers: dict, body: bytes) -> Response:
+        with self._requests:
+            if self._stopping:
+                return error(503, "shutting_down", "Planner is shutting down.")
+            self._active += 1
+        try:
+            return self._handle(method, raw_path, headers, body)
+        finally:
+            with self._requests:
+                self._active -= 1
+                if self._active == 0:
+                    self._requests.notify_all()
+
+    # The handler passes lower-cased header names.
+    def _handle(self, method: str, raw_path: str, headers: dict, body: bytes) -> Response:
         host = headers.get("host", "").lower()
         if host not in self.allowed_hosts:
             return error(421, "bad_host", "Unrecognized Host header.")
@@ -277,8 +322,7 @@ class PlanningApp:
                 "Content-Disposition": 'attachment; filename="planning-export.md"'})
         match = _ITEM_RE.fullmatch(path)
         if match and match.group(2) == "/history":
-            s.get_item(match.group(1))
-            return json_response(200, {"history": s.history(match.group(1))})
+            return json_response(200, {"history": s.item_history(match.group(1))})
         if match and match.group(2) is None:
             return json_response(200, {"item": s.get_item(match.group(1))})
         return error(404, "not_found", "Unknown endpoint.")
@@ -345,8 +389,14 @@ def make_handler(app: PlanningApp):
             if len(body) != length:
                 self._send(error(400, "bad_request", "Request body ended early."), method, close=True)
                 return
+            with app.response_slot():
+                response = self._dispatch(method, headers, body)
+                self._send(response, method)
+                self.wfile.flush()
+
+        def _dispatch(self, method: str, headers: dict, body: bytes) -> Response:
             try:
-                response = app.handle(method, self.path, headers, body)
+                return app.handle(method, self.path, headers, body)
             except Exception:  # noqa: BLE001 - never leak internals to the client
                 # The traceback goes to the operator's stderr only, so a read-path
                 # failure (for example a date that no longer derives) can be traced.
@@ -354,8 +404,7 @@ def make_handler(app: PlanningApp):
                 self.log_error("Unhandled error for %s %s", method, request_path(self.path))
                 for line in traceback.format_exc().rstrip().splitlines():
                     self.log_error("  %s", line)
-                response = error(500, "server_error", "The server hit an unexpected error.")
-            self._send(response, method)
+                return error(500, "server_error", "The server hit an unexpected error.")
 
         def _send(self, response: Response, method: str, close: bool = False) -> None:
             self.send_response(response.status)
