@@ -54,9 +54,9 @@ BACKUP_RE = re.compile(r"backup-\d{8}T\d{6}Z(?:-(\d{1,3}))?\.json")
 MAX_BACKUP_BYTES = 50 * 1024 * 1024
 _SQLITE_MAX_INTEGER = 2**63 - 1
 _SQLITE_MIN_INTEGER = -_SQLITE_MAX_INTEGER - 1
-# JavaScript can represent every integer in this inclusive range exactly.
-_SAFE_MAX_INTEGER = 2**53
-_SAFE_MIN_INTEGER = -_SAFE_MAX_INTEGER
+_JS_MAX_SAFE_INTEGER = 2**53 - 1
+_JS_MIN_SAFE_INTEGER = -_JS_MAX_SAFE_INTEGER
+_UPLOAD_MAX_INTEGER = 2**53
 _BACKUP_COUNTER_WIDTH = len(str(_SQLITE_MAX_INTEGER))
 _ENUM_FIELDS = ("title", "kind", "status", "motivation", "horizon", "priority", "area")
 _JSON_FIELDS = {"next_steps": "next_steps", "references": "refs", "dates": "dates"}
@@ -83,14 +83,14 @@ class _MutationCursor(sqlite3.Cursor):
 
 
 def _next_revision(revision: int) -> int:
-    if not isinstance(revision, int) or isinstance(revision, bool) or revision >= _SQLITE_MAX_INTEGER:
+    if not isinstance(revision, int) or isinstance(revision, bool) or revision >= _JS_MAX_SAFE_INTEGER:
         raise StoreError(500, "counter_exhausted", "The item revision cannot be incremented.")
     return revision + 1
 
 
 def _next_state_version(version: int) -> int:
     next_version = version + 1
-    if next_version > _SQLITE_MAX_INTEGER:
+    if next_version > _JS_MAX_SAFE_INTEGER:
         raise StoreError(500, "counter_exhausted", "The workspace version cannot be incremented.")
     return next_version
 
@@ -139,6 +139,17 @@ def _retained_import_history(history: list[dict]) -> list[dict]:
             counts[item_id] = count + 1
     retained.reverse()
     return retained
+
+
+def _renumber_unsafe_positions(items: list[dict]) -> None:
+    columns = {item["status"] for item in items
+               if not _JS_MIN_SAFE_INTEGER <= item["position"] <= _JS_MAX_SAFE_INTEGER}
+    for status in columns:
+        # Match the database's _ORDER, including the tie breakers.
+        column = sorted((item for item in items if item["status"] == status),
+                        key=lambda item: (item["position"], item["created_at"], item["id"]))
+        for index, item in enumerate(column, start=1):
+            item["position"] = index * POSITION_STEP
 
 
 _SCHEMA = """
@@ -573,17 +584,29 @@ class Store:
         def apply(cur):
             backup = None
             if mode == "replace":
+                # An external replacement reserves one safe counter increment for undo.
+                counter_limit = _JS_MAX_SAFE_INTEGER if from_backup else _JS_MAX_SAFE_INTEGER - 1
+                version = self._version(cur) + 1
+                if version > counter_limit:
+                    raise StoreError(500, "backup_failed", counter_error)
                 # A surviving id must not return to an older revision, or a writer still
                 # holding that revision would pass _guard and overwrite the restored item.
                 current = dict(cur.execute("SELECT id, revision FROM items").fetchall())
-                to_insert = [dict(i, revision=max(i["revision"], current[i["id"]]) + 1)
-                             if i["id"] in current else i for i in items]
-                # An external replacement reserves one increment for undo. Restore can
-                # use SQLite's final signed 64-bit value, which has no monotonic successor.
-                counter_limit = _SQLITE_MAX_INTEGER if from_backup else _SQLITE_MAX_INTEGER - 1
-                version = self._version(cur) + 1
-                if version > counter_limit or any(i["revision"] > counter_limit for i in to_insert):
-                    raise StoreError(500, "backup_failed", counter_error)
+                to_insert = []
+                for item in items:
+                    previous_revision = current.get(item["id"])
+                    if previous_revision is not None:
+                        revision = item["revision"]
+                        # The historical upload limit can advance the stored revision on its own.
+                        at_upload_limit = not from_backup and revision == _UPLOAD_MAX_INTEGER
+                        if not at_upload_limit or revision <= previous_revision:
+                            revision = max(revision, previous_revision) + 1
+                            if revision > counter_limit:
+                                raise StoreError(500, "backup_failed", counter_error)
+                        item = dict(item, revision=revision)
+                    to_insert.append(item)
+                if from_backup:
+                    _renumber_unsafe_positions(to_insert)
                 effective_settings = self._settings(cur) if settings is None else settings
                 # The size estimate only needs a timestamp with the width of utc_now().
                 projected = _export_data(version, effective_settings, to_insert, history,
@@ -754,9 +777,9 @@ class Store:
         if position is None:
             return POSITION_STEP
         span = count * POSITION_STEP
-        if top and _SAFE_MIN_INTEGER <= position - span and position <= _SAFE_MAX_INTEGER:
+        if top and _JS_MIN_SAFE_INTEGER <= position - span and position <= _JS_MAX_SAFE_INTEGER:
             return position - POSITION_STEP
-        if not top and _SAFE_MIN_INTEGER <= position and position + span <= _SAFE_MAX_INTEGER:
+        if not top and _JS_MIN_SAFE_INTEGER <= position and position + span <= _JS_MAX_SAFE_INTEGER:
             return position + POSITION_STEP
 
         ids = [row["id"] for row in cur.execute(f"SELECT id FROM items WHERE status=? {_ORDER}", (status,))]
@@ -839,9 +862,10 @@ class Store:
             raise StoreError(422, "invalid_import", "The export has no item list.")
         if not from_backup and len(raw_items) > MAX_IMPORT_ITEMS:
             raise StoreError(422, "invalid_import", f"Imports are limited to {MAX_IMPORT_ITEMS} items.")
-        # Revisions and board positions can grow beyond the upload range in SQLite.
-        max_integer = _SQLITE_MAX_INTEGER if from_backup else _SAFE_MAX_INTEGER
-        min_position = _SQLITE_MIN_INTEGER if from_backup else _SAFE_MIN_INTEGER
+        # Backups may carry legacy SQLite positions, which are renumbered on restore.
+        max_revision = _JS_MAX_SAFE_INTEGER if from_backup else _UPLOAD_MAX_INTEGER
+        min_position = _SQLITE_MIN_INTEGER if from_backup else -_UPLOAD_MAX_INTEGER
+        max_position = _SQLITE_MAX_INTEGER if from_backup else _UPLOAD_MAX_INTEGER
         problems, items, seen = [], [], set()
         meta_keys = {"id", "revision", "position", "is_example", "created_at", "updated_at",
                      "archived_at", "reviewed_at"}
@@ -866,9 +890,9 @@ class Store:
                 problems.append(f"{label}: missing, malformed or duplicate id.")
                 continue
             revision, position = raw.get("revision"), raw.get("position")
-            if (not isinstance(revision, int) or isinstance(revision, bool) or not 1 <= revision <= max_integer
+            if (not isinstance(revision, int) or isinstance(revision, bool) or not 1 <= revision <= max_revision
                     or not isinstance(position, int) or isinstance(position, bool)
-                    or not min_position <= position <= max_integer):
+                    or not min_position <= position <= max_position):
                 problems.append(f"{label}: revision/position must be whole numbers.")
                 continue
             if not all(is_timestamp(raw.get(k)) for k in ("created_at", "updated_at")):

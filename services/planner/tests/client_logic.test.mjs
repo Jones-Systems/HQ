@@ -160,9 +160,9 @@ test('projected board move without an anchor or place lands at the bottom, as on
 
 test('a capture that renumbers a restored column refreshes the board order', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const before = Number.MAX_SAFE_INTEGER;
+  const before = Number.MAX_SAFE_INTEGER - 1;
   const restored = [
-    { id: 'first', status: 'next', position: -(2 ** 63) },
+    { id: 'first', status: 'next', position: Number.MIN_SAFE_INTEGER },
     { id: 'second', status: 'next', position: 0 },
   ];
   const captured = { id: 'captured', status: 'next', position: 1024 };
@@ -316,6 +316,24 @@ test('a delayed scheduled refresh cannot overwrite a newer committed poll', asyn
     assert.equal(st.state.items, committed, `delayed version ${delayedVersion} must not commit`);
     assert.deepEqual(st.getItem(edited.id), edited);
   }
+});
+
+test('an earlier-started read can commit a strictly newer snapshot', async () => {
+  await seed([], 5);
+  const calls = heldFetch();
+  const earlier = st.load();
+  const later = st.load();
+
+  const first = { id: 'card', title: 'First edit' };
+  calls[1].resolve(ok({ items: [first], settings: SETTINGS, state_version: 6 }));
+  await later;
+  assert.equal(st.state.version, 6);
+
+  const latest = { ...first, title: 'Latest edit' };
+  calls[0].resolve(ok({ items: [latest], settings: SETTINGS, state_version: 7 }));
+  await earlier;
+  assert.equal(st.state.version, 7);
+  assert.deepEqual(st.state.items, [latest]);
 });
 
 test('a snapshot across another confirmed write keeps the rebalance refresh pending', async (t) => {

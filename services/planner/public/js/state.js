@@ -107,7 +107,8 @@ export async function load({ quiet = false } = {}) {
       scheduleRefresh();
       return;
     }
-    if (state.phase === 'ready' && (snapshot.state_version < state.version || readSeq < committedLoadSeq)) {
+    if (state.phase === 'ready' && (snapshot.state_version < state.version
+      || (snapshot.state_version === state.version && readSeq < committedLoadSeq))) {
       setConnection('online');
       return;
     }
