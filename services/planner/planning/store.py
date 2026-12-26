@@ -23,6 +23,7 @@ import os
 import re
 import sqlite3
 import threading
+from collections import Counter
 from pathlib import Path
 
 from . import examples as _examples
@@ -52,6 +53,7 @@ HISTORY_ACTIONS = ("created", "updated", "moved", "reordered", "archived", "rest
 BACKUP_RE = re.compile(r"backup-\d{8}T\d{6}Z(?:-(\d{1,3}))?\.json")
 MAX_BACKUP_BYTES = 50 * 1024 * 1024
 _SQLITE_MAX_INTEGER = 2**63 - 1
+_SQLITE_MIN_INTEGER = -_SQLITE_MAX_INTEGER - 1
 _BACKUP_COUNTER_WIDTH = len(str(_SQLITE_MAX_INTEGER))
 _ENUM_FIELDS = ("title", "kind", "status", "motivation", "horizon", "priority", "area")
 _JSON_FIELDS = {"next_steps": "next_steps", "references": "refs", "dates": "dates"}
@@ -297,15 +299,21 @@ class Store:
 
         def apply(cur):
             # Insert from the end so each status retains input order at its top.
-            items = [self._insert_item(cur, fields) for fields in reversed(values)]
+            # Reserve the remaining positions so earlier results keep their positions.
+            remaining = Counter(fields["status"] for fields in values)
+            items = []
+            for fields in reversed(values):
+                status = fields["status"]
+                items.append(self._insert_item(cur, fields, count=remaining[status]))
+                remaining[status] -= 1
             return 201, {"items": list(reversed(items))}
 
         return self._mutate(request_id, fingerprint, apply)
 
-    def _insert_item(self, cur, values: dict) -> dict:
+    def _insert_item(self, cur, values: dict, *, count: int = 1) -> dict:
         now = utc_now()
         item_id = new_id()
-        position = self._edge_position(cur, values["status"], top=True)
+        position = self._edge_position(cur, values["status"], top=True, count=count)
         cur.execute(
             """INSERT INTO items (id, revision, title, kind, status, motivation, horizon,
                priority, area, notes, next_steps, refs, dates, position, is_example,
@@ -577,13 +585,15 @@ class Store:
                 else:
                     existing = {r["id"] for r in cur.execute("SELECT id FROM items")}
                     to_insert = [i for i in items if i["id"] not in existing]
+                    counts = Counter(item["status"] for item in to_insert)
                     edges = {}
                     for item in to_insert:
-                        if item["status"] not in edges:
-                            edges[item["status"]] = self._edge_position(cur, item["status"], top=False)
+                        status = item["status"]
+                        if status not in edges:
+                            edges[status] = self._edge_position(cur, status, top=False, count=counts[status])
                         else:
-                            edges[item["status"]] += POSITION_STEP
-                        item["position"] = edges[item["status"]]
+                            edges[status] += POSITION_STEP
+                        item["position"] = edges[status]
                 inserted = {i["id"] for i in to_insert}
                 for item in to_insert:
                     self._insert_full(cur, item)
@@ -714,12 +724,22 @@ class Store:
     def _load(self, cur, item_id: str, derived: bool = True) -> dict:
         return self._row_to_item(cur.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone(), derived)
 
-    def _edge_position(self, cur, status: str, *, top: bool) -> int:
+    def _edge_position(self, cur, status: str, *, top: bool, count: int = 1) -> int:
         fn = "MIN" if top else "MAX"
-        row = cur.execute(f"SELECT {fn}(position) AS p FROM items WHERE status=?", (status,)).fetchone()
-        if row["p"] is None:
+        position = cur.execute(f"SELECT {fn}(position) FROM items WHERE status=?", (status,)).fetchone()[0]
+        if position is None:
             return POSITION_STEP
-        return row["p"] - POSITION_STEP if top else row["p"] + POSITION_STEP
+        span = count * POSITION_STEP
+        if top and position - span >= _SQLITE_MIN_INTEGER:
+            return position - POSITION_STEP
+        if not top and position + span <= _SQLITE_MAX_INTEGER:
+            return position + POSITION_STEP
+
+        ids = [row["id"] for row in cur.execute(f"SELECT id FROM items WHERE status=? {_ORDER}", (status,))]
+        first = count + 1 if top else 1
+        for index, item_id in enumerate(ids, start=first):
+            cur.execute("UPDATE items SET position=? WHERE id=?", (index * POSITION_STEP, item_id))
+        return (count if top else len(ids) + 1) * POSITION_STEP
 
     def _log(self, cur, item_id: str, action: str, detail: dict) -> None:
         cur.execute("INSERT INTO history (item_id, at, action, detail) VALUES (?,?,?,?)",
@@ -796,7 +816,7 @@ class Store:
             raise StoreError(422, "invalid_import", f"Imports are limited to {MAX_IMPORT_ITEMS} items.")
         # Revisions and board positions can grow beyond the upload range in SQLite.
         max_integer = _SQLITE_MAX_INTEGER if from_backup else 2**53
-        min_position = -_SQLITE_MAX_INTEGER - 1 if from_backup else -(2**53)
+        min_position = _SQLITE_MIN_INTEGER if from_backup else -(2**53)
         problems, items, seen = [], [], set()
         meta_keys = {"id", "revision", "position", "is_example", "created_at", "updated_at",
                      "archived_at", "reviewed_at"}

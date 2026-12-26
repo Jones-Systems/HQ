@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from support import StoreTestCase
 
-from planning.store import MAX_HISTORY_PER_ITEM, StoreError
+from planning.store import MAX_HISTORY_PER_ITEM, POSITION_STEP, StoreError
 from planning.validation import ValidationError
 
 
@@ -1031,6 +1031,90 @@ class ExportImport(StoreTestCase):
         self.assertIn("### One", text)
         self.assertIn("- [x] step", text)
         self.assertIn("## Archived (1)", text)
+
+
+class RestoredPositionLimits(StoreTestCase):
+    MIN_POSITION = -(2**63)
+    MAX_POSITION = 2**63 - 1
+
+    def restore_columns(self, columns):
+        empty = self.store.export()
+        positions = []
+        for status, column_positions in columns.items():
+            for index, position in enumerate(column_positions, start=1):
+                item = self.create(title=f"{status} {index}", status=status)
+                positions.append((position, item["id"]))
+        self.store._conn.executemany("UPDATE items SET position=? WHERE id=?", positions)
+        original = self.store.export()["items"]
+        code, replaced, _ = self.store.import_data(empty, "replace", "replace")
+        self.assertEqual(code, 200)
+        self.assertEqual(self.store.restore_backup(replaced["backup"], "replace")[0], 200)
+        self.assertEqual(self.store.export()["items"], original)
+        return original
+
+    def assert_column_order(self, status, titles):
+        column = [item for item in self.store.snapshot()["items"] if item["status"] == status]
+        self.assertEqual([item["title"] for item in column], titles)
+        for item in column:
+            self.assertIs(type(item["position"]), int)
+            self.assertGreaterEqual(item["position"], self.MIN_POSITION)
+            self.assertLessEqual(item["position"], self.MAX_POSITION)
+        return column
+
+    def test_capture_after_restoring_position_limits(self):
+        original = self.restore_columns({"next": [self.MIN_POSITION, self.MIN_POSITION + 1],
+                                         "active": [self.MAX_POSITION - 1, self.MAX_POSITION]})
+        for status in ("next", "active"):
+            with self.subTest(status=status):
+                code, _, _ = self.store.create_item({"title": "Captured", "status": status})
+                self.assertEqual(code, 201)
+                restored = [item for item in original if item["status"] == status]
+                column = self.assert_column_order(status, ["Captured", *(item["title"] for item in restored)])
+                self.assertEqual([item["revision"] for item in column[1:]],
+                                 [item["revision"] for item in restored])
+
+    def test_batch_capture_reserves_positions_for_the_whole_column(self):
+        self.restore_columns({"next": [self.MIN_POSITION + POSITION_STEP, 0],
+                              "active": [self.MAX_POSITION]})
+        code, result, _ = self.store.create_batch({"items": [
+            {"title": "First", "status": "next"}, {"title": "Active capture", "status": "active"},
+            {"title": "Second", "status": "next"},
+        ]})
+        self.assertEqual(code, 201)
+        self.assert_column_order("next", ["First", "Second", "next 1", "next 2"])
+        self.assert_column_order("active", ["Active capture", "active 1"])
+        self.assertEqual(result["items"], [self.store.get_item(item["id"]) for item in result["items"]])
+
+    def test_status_change_after_restoring_position_limits(self):
+        self.restore_columns({"next": [self.MIN_POSITION], "active": [self.MAX_POSITION]})
+        for status in ("next", "active"):
+            with self.subTest(status=status):
+                item = self.create(title="Moved")
+                code, _, _ = self.store.update_item(item["id"], item["revision"], {"status": status})
+                self.assertEqual(code, 200)
+                self.assert_column_order(status, ["Moved", f"{status} 1"])
+
+    def test_merge_reserves_positions_at_and_near_the_maximum(self):
+        columns = {"next": [0, self.MAX_POSITION], "active": [0, self.MAX_POSITION - POSITION_STEP],
+                   "inbox": [self.MIN_POSITION]}
+        original = self.restore_columns(columns)
+        incoming = [dict(item, id=f"{index:016x}", title=f"Imported {item['title']}", position=0)
+                    for index, item in enumerate(original, start=1)]
+        code, result, _ = self.store.import_data(dict(self.store.export(), items=incoming, history=[]), "merge")
+        self.assertEqual((code, result["imported"]), (200, len(incoming)))
+        for status in columns:
+            self.assert_column_order(status, [item["title"] for item in original + incoming if item["status"] == status])
+
+    def test_examples_append_after_restoring_position_limits(self):
+        self.restore_columns({"next": [0, self.MAX_POSITION], "inbox": [self.MIN_POSITION]})
+        examples = [{"title": "First example", "status": "next"},
+                    {"title": "Second example", "status": "next"},
+                    {"title": "Inbox example", "status": "inbox"}]
+        with patch("planning.store._examples.build", return_value=examples):
+            code, result, _ = self.store.load_examples()
+        self.assertEqual((code, result["created"]), (201, 3))
+        self.assert_column_order("next", ["next 1", "next 2", "First example", "Second example"])
+        self.assert_column_order("inbox", ["inbox 1", "Inbox example"])
 
 
 class Examples(StoreTestCase):
